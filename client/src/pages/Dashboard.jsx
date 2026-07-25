@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter } from 'lucide-react';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -15,7 +15,6 @@ const theme = {
 // Utility to clean up AI markdown asterisks
 const formatAIResponse = (text) => {
     if (!text) return "";
-    // Replace **bold** with actual bold tags or just strip them for clean text
     return text.replace(/\*\*(.*?)\*\*/g, '$1'); 
 };
 
@@ -50,6 +49,10 @@ export default function Dashboard() {
     description: '',
     priority: 'Medium'
   });
+
+  // --- NEW: Search & Filter State ---
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTag, setSelectedTag] = useState('');
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -140,7 +143,6 @@ export default function Dashboard() {
     }
   };
 
-  // --- Save Edited Bug ---
   const handleSaveEdit = async () => {
       try {
         const response = await fetch(`http://localhost:5000/api/bugs/${selectedBug._id}`, {
@@ -226,9 +228,26 @@ Based on this information, please:
 
   if (!user) return null;
 
-  const todoBugs = bugs.filter(b => b.status === 'To Do');
-  const inProgressBugs = bugs.filter(b => b.status === 'In Progress');
-  const squashedBugs = bugs.filter(b => b.status === 'Squashed');
+  // --- FILTERING LOGIC ---
+  
+  // 1. Extract all unique tags for the dropdown
+  const allTags = Array.from(new Set(bugs.flatMap(bug => bug.tags || []))).sort();
+
+  // 2. Filter bugs based on Search Query AND Selected Tag
+  const filteredBugs = bugs.filter(bug => {
+      const matchesSearch = 
+        bug.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+        bug.description.toLowerCase().includes(searchQuery.toLowerCase());
+      
+      const matchesTag = selectedTag === '' || (bug.tags && bug.tags.includes(selectedTag));
+
+      return matchesSearch && matchesTag;
+  });
+
+  // 3. Divide the *filtered* list into columns
+  const todoBugs = filteredBugs.filter(b => b.status === 'To Do');
+  const inProgressBugs = filteredBugs.filter(b => b.status === 'In Progress');
+  const squashedBugs = filteredBugs.filter(b => b.status === 'Squashed');
 
   return (
     <div className={`min-h-screen ${theme.bg} font-sans p-6 relative`}>
@@ -266,11 +285,45 @@ Based on this information, please:
         </div>
       </nav>
 
-      <div className="flex justify-between items-center mb-6">
-        <h2 className={`text-2xl font-bold ${theme.textDark}`}>Bug Board</h2>
+      {/* --- NEW: Search and Filter Bar --- */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+        
+        <div className="flex-1 flex gap-4 w-full md:w-auto">
+           {/* Text Search */}
+           <div className="relative flex-1 max-w-md">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                <Search className={theme.textLight} size={18} />
+              </div>
+              <input 
+                type="text" 
+                placeholder="Search bugs by title or description..." 
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className={`w-full pl-11 pr-4 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm transition-colors`}
+              />
+           </div>
+
+           {/* Tag Filter */}
+           <div className="relative min-w-[160px]">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                <Filter className={theme.textLight} size={18} />
+              </div>
+              <select
+                value={selectedTag}
+                onChange={(e) => setSelectedTag(e.target.value)}
+                className={`w-full pl-11 pr-8 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm appearance-none transition-colors cursor-pointer`}
+              >
+                <option value="">All Tags</option>
+                {allTags.map(tag => (
+                  <option key={tag} value={tag}>{tag}</option>
+                ))}
+              </select>
+           </div>
+        </div>
+
         <button 
           onClick={() => setIsNewBugModalOpen(true)}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95`}
+          className={`flex items-center justify-center gap-2 px-6 py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 whitespace-nowrap`}
         >
           <Plus size={20} />
           New Bug
