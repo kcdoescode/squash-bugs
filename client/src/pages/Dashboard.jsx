@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2 } from 'lucide-react';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -42,7 +42,7 @@ export default function Dashboard() {
   const [bugs, setBugs] = useState([]);
   
   // App States
-  const [isFetching, setIsFetching] = useState(true); // NEW: For skeleton loader
+  const [isFetching, setIsFetching] = useState(true);
   const [isNewBugModalOpen, setIsNewBugModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   
@@ -50,7 +50,7 @@ export default function Dashboard() {
   const [selectedBug, setSelectedBug] = useState(null);
   const [isEditingBug, setIsEditingBug] = useState(false);
   const [editBugData, setEditBugData] = useState({ title: '', description: '', priority: '' });
-  const [bugIdCopied, setBugIdCopied] = useState(false); // NEW: For Copy ID
+  const [bugIdCopied, setBugIdCopied] = useState(false);
   
   // AI States
   const [aiTab, setAiTab] = useState('solution');
@@ -164,11 +164,11 @@ export default function Dashboard() {
         setBugs(bugs.map(bug => bug._id === bugId ? updated : bug));
         if (selectedBug && selectedBug._id === bugId) setSelectedBug(updated);
       } else {
-        setBugs(originalBugs); // Revert on failure
+        setBugs(originalBugs); 
       }
     } catch (error) {
       console.error("Error updating bug", error);
-      setBugs(originalBugs); // Revert on failure
+      setBugs(originalBugs); 
     }
   };
 
@@ -188,6 +188,35 @@ export default function Dashboard() {
         }
       } catch (error) {
         console.error("Error saving edits", error);
+      }
+  };
+
+  // --- NEW: Handle Delete Bug ---
+  const handleDeleteBug = async (bugId) => {
+      if (!window.confirm("Are you sure you want to delete this bug permanently?")) return;
+
+      // Optimistic delete
+      const originalBugs = [...bugs];
+      setBugs(bugs.filter(b => b._id !== bugId));
+      closeExpandedBug();
+
+      try {
+          const response = await fetch(`http://localhost:5000/api/bugs/${bugId}`, {
+              method: 'DELETE',
+              headers: { 'Content-Type': 'application/json' },
+              // Passing user info to verify permissions on backend
+              body: JSON.stringify({ userId: user._id, userRole: user.role })
+          });
+
+          if (!response.ok) {
+              setBugs(originalBugs); // Revert on failure
+              const errorData = await response.json();
+              alert(`Failed to delete bug: ${errorData.message}`);
+          }
+      } catch (error) {
+          console.error("Error deleting bug", error);
+          setBugs(originalBugs); // Revert on network error
+          alert("A network error occurred while trying to delete the bug.");
       }
   };
 
@@ -266,7 +295,6 @@ Based on this information, please:
   const allTags = Array.from(new Set(bugs.flatMap(bug => bug.tags || []))).sort();
 
   const filteredBugs = bugs.filter(bug => {
-      // The bug._id check is now safely part of the OR statement
       const matchesSearch = 
         bug.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
         bug.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -340,7 +368,7 @@ Based on this information, please:
               </div>
               <input 
                 type="text" 
-                placeholder="Search bugs by title or description..." 
+                placeholder="Search bugs by title, description, or ID..." 
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className={`w-full pl-11 pr-4 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm transition-colors`}
@@ -372,7 +400,6 @@ Based on this information, please:
         </button>
       </div>
 
-      {}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         
         {/* TO DO COLUMN */}
@@ -527,7 +554,6 @@ Based on this information, please:
         </div>
       </div>
 
-      {}
       {/* NEW BUG MODAL */}
       {isNewBugModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-4">
@@ -589,19 +615,32 @@ Based on this information, please:
                 {/* Left Side: Bug Details */}
                 <div className="w-1/2 p-8 border-r border-[#E5D4C3] overflow-y-auto flex flex-col relative">
                     
-                    {/* EDIT TOGGLE BUTTON - Spacing fixed with pr-16 below */}
-                    {selectedBug.createdBy && selectedBug.createdBy._id === user._id && !isEditingBug && (
-                       <button 
-                         onClick={() => setIsEditingBug(true)}
-                         className="absolute top-8 right-8 p-2 bg-white rounded-full text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-gray-100 transition-colors shadow-sm z-10"
-                         title="Edit Bug"
-                       >
-                          <Edit2 size={18} />
-                       </button>
-                    )}
+                    {/* NEW: Wrapper for top-right actions (Delete & Edit) */}
+                    <div className="absolute top-8 right-8 flex gap-2 z-10">
+                        {/* DELETE TOGGLE BUTTON - Show if Admin OR creator */}
+                        {(selectedBug.createdBy?._id === user._id || user.role === 'Admin') && (
+                           <button 
+                             onClick={() => handleDeleteBug(selectedBug._id)}
+                             className="p-2 bg-white rounded-full text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors shadow-sm"
+                             title="Delete Bug"
+                           >
+                              <Trash2 size={18} />
+                           </button>
+                        )}
 
-                    {/* PR-16 FIX APPLIED HERE */}
-                    <div className="flex justify-between items-start mb-6 pr-16 relative">
+                        {/* EDIT TOGGLE BUTTON - Show only if current user created it */}
+                        {selectedBug.createdBy && selectedBug.createdBy._id === user._id && !isEditingBug && (
+                           <button 
+                             onClick={() => setIsEditingBug(true)}
+                             className="p-2 bg-white rounded-full text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-gray-100 transition-colors shadow-sm"
+                             title="Edit Bug"
+                           >
+                              <Edit2 size={18} />
+                           </button>
+                        )}
+                    </div>
+
+                    <div className="flex justify-between items-start mb-6 pr-24 relative">
                         {isEditingBug ? (
                             <select 
                                 value={editBugData.priority} onChange={e => setEditBugData({...editBugData, priority: e.target.value})}
@@ -639,7 +678,6 @@ Based on this information, please:
                     ) : (
                         <div className="group relative pr-10 mb-4">
                             <h2 className={`text-3xl font-bold ${theme.textDark}`}>{selectedBug.title}</h2>
-                            {/* NEW: Copy ID Button */}
                             <button 
                                 onClick={() => copyBugId(selectedBug._id)}
                                 className="absolute top-1/2 -translate-y-1/2 -right-2 opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-gray-600 transition-opacity bg-gray-100 rounded-md flex items-center gap-1 text-xs font-bold"

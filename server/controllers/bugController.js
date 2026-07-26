@@ -4,7 +4,6 @@ const { analyzeBugAndGenerateTags, suggestBugFix } = require('../utils/aiService
 const getBugs = async (req, res) => {
   try {
     const { orgId } = req.params;
-    // CRITICAL UPDATE: We must populate 'createdBy' to get the user's name on the frontend
     const bugs = await Bug.find({ organizationId: orgId })
       .populate('createdBy', 'name email')
       .sort({ createdAt: -1 });
@@ -29,7 +28,6 @@ const createBug = async (req, res) => {
       createdBy
     });
 
-    // Populate the newly created bug before returning it so the UI updates instantly
     const populatedBug = await Bug.findById(bug._id).populate('createdBy', 'name email');
 
     res.status(201).json(populatedBug);
@@ -42,18 +40,40 @@ const updateBug = async (req, res) => {
   try {
     const { id } = req.params;
     
-    // Allow updating title, description, priority, and status
     const updatedBug = await Bug.findByIdAndUpdate(
       id, 
       req.body, 
       { new: true } 
-    ).populate('createdBy', 'name email'); // Populate after update
+    ).populate('createdBy', 'name email');
 
     if (!updatedBug) {
         return res.status(404).json({ message: 'Bug not found' });
     }
 
     res.json(updatedBug);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const deleteBug = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { userId, userRole } = req.body; 
+
+    const bug = await Bug.findById(id);
+    
+    if (!bug) {
+      return res.status(404).json({ message: 'Bug not found' });
+    }
+
+    // Security Check: Only the creator OR an Admin can delete the bug
+    if (bug.createdBy.toString() !== userId && userRole !== 'Admin') {
+      return res.status(403).json({ message: 'Not authorized to delete this bug' });
+    }
+
+    await Bug.findByIdAndDelete(id);
+    res.json({ message: 'Bug deleted successfully', id });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -69,4 +89,4 @@ const analyzeBug = async (req, res) => {
     }
 };
 
-module.exports = { getBugs, createBug, updateBug, analyzeBug };
+module.exports = { getBugs, createBug, updateBug, deleteBug, analyzeBug };
