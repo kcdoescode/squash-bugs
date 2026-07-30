@@ -49,7 +49,7 @@ export default function Login() {
         alert('Welcome back to your workspace!');
         navigate('/dashboard');
       } else {
-        // Show error (e.g., "Invalid email or password")
+        // Show error ("Invalid email or password")
         setError(data.message);
       }
     } catch (err) {
