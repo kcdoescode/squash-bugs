@@ -419,6 +419,14 @@ Based on this information, please:
           </h3>
           {isFetching ? (
               <><SkeletonCard /><SkeletonCard /></>
+          ) : todoBugs.length === 0 ? (
+              <div className="flex-grow flex flex-col items-center justify-center text-center p-6 opacity-50">
+                  <div className="w-16 h-16 mb-4 rounded-full bg-gray-200 flex items-center justify-center">
+                      <CheckCircle2 size={32} className="text-gray-400" />
+                  </div>
+                  <p className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">Nothing to do!</p>
+                  <p className="text-xs text-gray-400">Enjoy your coffee, or report a new bug.</p>
+              </div>
           ) : todoBugs.map(bug => (
             <div 
                 key={bug._id} 
@@ -469,6 +477,14 @@ Based on this information, please:
           </h3>
           {isFetching ? (
               <SkeletonCard />
+          ) : inProgressBugs.length === 0 ? (
+              <div className="flex-grow flex flex-col items-center justify-center text-center p-6 opacity-50">
+                  <div className="w-16 h-16 mb-4 rounded-full bg-gray-200 flex items-center justify-center">
+                      <BugIcon size={32} className="text-gray-400" />
+                  </div>
+                  <p className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">Clean board</p>
+                  <p className="text-xs text-gray-400">No bugs currently in progress.</p>
+              </div>
           ) : inProgressBugs.map(bug => (
              <div 
                 key={bug._id} 
@@ -519,6 +535,14 @@ Based on this information, please:
           </h3>
           {isFetching ? (
               <SkeletonCard />
+          ) : squashedBugs.length === 0 ? (
+              <div className="flex-grow flex flex-col items-center justify-center text-center p-6 opacity-50">
+                  <div className="w-16 h-16 mb-4 rounded-full bg-gray-200 flex items-center justify-center">
+                      <Sparkles size={32} className="text-gray-400" />
+                  </div>
+                  <p className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">No bugs squashed yet</p>
+                  <p className="text-xs text-gray-400">Get to work and start squashing!</p>
+              </div>
           ) : squashedBugs.map(bug => (
              <div 
                 key={bug._id} 
