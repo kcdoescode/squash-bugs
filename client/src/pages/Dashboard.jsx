@@ -69,6 +69,12 @@ export default function Dashboard() {
   // Native Drag & Drop State
   const [draggingBugId, setDraggingBugId] = useState(null);
 
+  // NEW: Helper to securely attach token to all requests
+  const getAuthHeaders = () => ({
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${localStorage.getItem('token')}`
+  });
+
   useEffect(() => {
     const token = localStorage.getItem('token');
     const userData = localStorage.getItem('user');
@@ -78,17 +84,18 @@ export default function Dashboard() {
     } else if (userData) {
       const parsedUser = JSON.parse(userData);
       setUser(parsedUser);
-      const orgIdToFetch = parsedUser.organization || parsedUser.organizationId;
-      if (orgIdToFetch) {
-        fetchBugs(orgIdToFetch); 
-      }
+      // Backend now securely determines the organization from the token!
+      fetchBugs(); 
     }
   }, [navigate]);
 
-  const fetchBugs = async (orgId) => {
+  const fetchBugs = async () => {
     try {
       setIsFetching(true);
-      const response = await fetch(`http://localhost:5000/api/bugs/${orgId}`);
+      // Removed orgId from URL. Replaced with secure headers!
+      const response = await fetch(`http://localhost:5000/api/bugs`, {
+        headers: getAuthHeaders()
+      });
       if (response.ok) {
         const data = await response.json();
         setBugs(data);
@@ -123,15 +130,11 @@ export default function Dashboard() {
   const handleCreateBug = async (e) => {
     e.preventDefault();
     try {
-      const orgId = user.organization || user.organizationId;
       const response = await fetch('http://localhost:5000/api/bugs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...newBug,
-          organizationId: orgId,
-          createdBy: user._id
-        }),
+        headers: getAuthHeaders(),
+        // No longer sending orgId or createdBy from frontend! Backend handles it securely.
+        body: JSON.stringify(newBug),
       });
 
       if (response.ok) {
@@ -155,7 +158,7 @@ export default function Dashboard() {
     try {
       const response = await fetch(`http://localhost:5000/api/bugs/${bugId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ status: newStatus }),
       });
 
@@ -176,7 +179,7 @@ export default function Dashboard() {
       try {
         const response = await fetch(`http://localhost:5000/api/bugs/${selectedBug._id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(),
           body: JSON.stringify(editBugData),
         });
 
@@ -203,9 +206,8 @@ export default function Dashboard() {
       try {
           const response = await fetch(`http://localhost:5000/api/bugs/${bugId}`, {
               method: 'DELETE',
-              headers: { 'Content-Type': 'application/json' },
-              // Passing user info to verify permissions on backend
-              body: JSON.stringify({ userId: user._id, userRole: user.role })
+              headers: getAuthHeaders()
+              // Removed insecure user tracking body entirely
           });
 
           if (!response.ok) {
@@ -227,7 +229,7 @@ export default function Dashboard() {
       try {
           const response = await fetch('http://localhost:5000/api/bugs/analyze', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: getAuthHeaders(),
               body: JSON.stringify({
                   title: selectedBug.title,
                   description: selectedBug.description
@@ -324,8 +326,8 @@ Based on this information, please:
   );
 
   return (
-    <div className={`min-h-screen ${theme.bg} font-sans p-4 md:p-6 relative`}>
-      <nav className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+    <div className={`min-h-screen ${theme.bg} font-sans p-6 relative`}>
+      <nav className="flex justify-between items-center mb-8">
         <div className="flex items-center gap-3">
           <div className={`p-2 rounded-full ${theme.primary} text-white`}>
             <Disc size={24} />
@@ -338,9 +340,9 @@ Based on this information, please:
           </div>
         </div>
         
-        <div className="flex flex-wrap items-center gap-2 md:gap-4 w-full md:w-auto justify-between md:justify-end">
+        <div className="flex items-center gap-4">
           {user?.role === 'Admin' && user?.inviteCode && (
-            <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-full shadow-sm border border-[#E5D4C3] flex-1 md:flex-none justify-center">
+            <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-full shadow-sm border border-[#E5D4C3]">
                <span className={`text-xs font-bold ${theme.textLight}`}>INVITE CODE:</span>
                <span className={`font-mono font-bold ${theme.textDark} tracking-widest`}>{user.inviteCode}</span>
                <button onClick={copyInviteCode} className={`p-1 rounded-md hover:bg-gray-100 transition-colors ${copied ? 'text-green-500' : theme.textLight}`}>
@@ -348,22 +350,20 @@ Based on this information, please:
                </button>
             </div>
           )}
-          <div className="flex items-center gap-4">
-            <span className={`font-medium ${theme.textDark} hidden md:inline`}>Hi, {user.name}</span>
-            <button 
-              onClick={handleLogout}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full border-2 border-[#E5D4C3] ${theme.textDark} hover:bg-white transition-colors`}
-            >
-              <LogOut size={16} />
-              <span className="hidden sm:inline">Logout</span>
-            </button>
-          </div>
+          <span className={`font-medium ${theme.textDark} hidden md:inline`}>Hi, {user.name}</span>
+          <button 
+            onClick={handleLogout}
+            className={`flex items-center gap-2 px-4 py-2 rounded-full border-2 border-[#E5D4C3] ${theme.textDark} hover:bg-white transition-colors`}
+          >
+            <LogOut size={16} />
+            <span className="hidden md:inline">Logout</span>
+          </button>
         </div>
       </nav>
 
       {/* Search and Filter Bar */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-        <div className="flex-1 flex flex-col sm:flex-row gap-4 w-full md:w-auto">
+        <div className="flex-1 flex gap-4 w-full md:w-auto">
            <div className="relative flex-1 max-w-md">
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                 <Search className={theme.textLight} size={18} />
@@ -376,7 +376,7 @@ Based on this information, please:
                 className={`w-full pl-11 pr-4 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm transition-colors`}
               />
            </div>
-           <div className="relative min-w-[160px] w-full sm:w-auto">
+           <div className="relative min-w-[160px]">
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                 <Filter className={theme.textLight} size={18} />
               </div>
@@ -395,14 +395,14 @@ Based on this information, please:
 
         <button 
           onClick={() => setIsNewBugModalOpen(true)}
-          className={`flex items-center justify-center w-full md:w-auto gap-2 px-6 py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 whitespace-nowrap`}
+          className={`flex items-center justify-center gap-2 px-6 py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 whitespace-nowrap`}
         >
           <Plus size={20} />
           New Bug
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         
         {/* TO DO COLUMN */}
         <div 
@@ -558,8 +558,8 @@ Based on this information, please:
 
       {/* NEW BUG MODAL */}
       {isNewBugModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-4 md:p-6">
-          <div className="bg-[#FDF8EE] w-full max-w-lg p-6 md:p-8 rounded-[2rem] shadow-2xl border-2 border-white max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-4">
+          <div className="bg-[#FDF8EE] w-full max-w-lg p-8 rounded-[2rem] shadow-2xl border-2 border-white">
             <h2 className={`text-2xl font-bold ${theme.textDark} mb-6`}>Report a Bug</h2>
             <form onSubmit={handleCreateBug} className="space-y-4">
               <div>
@@ -611,14 +611,14 @@ Based on this information, please:
 
       {/* EXPANDED BUG / AI MODAL */}
       {selectedBug && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-2 md:p-4">
-            <div className="bg-[#FDF8EE] w-full max-w-5xl h-[95vh] md:h-[80vh] flex flex-col md:flex-row rounded-[1.5rem] md:rounded-[2rem] shadow-2xl border-2 border-white overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-4">
+            <div className="bg-[#FDF8EE] w-full max-w-5xl h-[80vh] flex rounded-[2rem] shadow-2xl border-2 border-white overflow-hidden">
                 
                 {/* Left Side: Bug Details */}
-                <div className="w-full md:w-1/2 h-1/2 md:h-auto flex-1 p-5 md:p-8 border-b md:border-b-0 md:border-r border-[#E5D4C3] overflow-y-auto flex flex-col relative">
+                <div className="w-1/2 p-8 border-r border-[#E5D4C3] overflow-y-auto flex flex-col relative">
                     
                     {/* NEW: Wrapper for top-right actions (Delete & Edit) */}
-                    <div className="absolute top-4 right-4 md:top-8 md:right-8 flex gap-2 z-10">
+                    <div className="absolute top-8 right-8 flex gap-2 z-10">
                         {/* DELETE TOGGLE BUTTON - Show if Admin OR creator */}
                         {(selectedBug.createdBy?._id === user._id || user.role === 'Admin') && (
                            <button 
@@ -642,11 +642,11 @@ Based on this information, please:
                         )}
                     </div>
 
-                    <div className="flex justify-between items-start mb-4 md:mb-6 pr-20 md:pr-24 relative">
+                    <div className="flex justify-between items-start mb-6 pr-24 relative">
                         {isEditingBug ? (
                             <select 
                                 value={editBugData.priority} onChange={e => setEditBugData({...editBugData, priority: e.target.value})}
-                                className={`px-3 py-1 md:px-4 md:py-2 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-xs font-bold uppercase`}
+                                className={`px-4 py-2 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-xs font-bold uppercase`}
                             >
                                 <option value="Low">Low</option>
                                 <option value="Medium">Medium</option>
@@ -654,17 +654,17 @@ Based on this information, please:
                                 <option value="Critical">Critical</option>
                             </select>
                         ) : (
-                            <span className={`text-[10px] md:text-xs font-bold px-2 py-1 md:px-3 rounded-full uppercase tracking-wider ${selectedBug.priority === 'Critical' ? 'bg-red-100 text-red-600' : 'bg-gray-200 text-gray-700'}`}>
+                            <span className={`text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider ${selectedBug.priority === 'Critical' ? 'bg-red-100 text-red-600' : 'bg-gray-200 text-gray-700'}`}>
                                 {selectedBug.priority} Priority
                             </span>
                         )}
-                        <span className={`text-xs md:text-sm font-bold ${theme.textLight}`}>{selectedBug.status}</span>
+                        <span className={`text-sm font-bold ${theme.textLight}`}>{selectedBug.status}</span>
                     </div>
 
                     {!isEditingBug && selectedBug.tags && selectedBug.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 md:gap-2 mb-3 md:mb-4">
+                        <div className="flex flex-wrap gap-2 mb-4">
                             {selectedBug.tags.map((tag, idx) => (
-                                <span key={idx} className="text-[10px] md:text-xs font-bold px-2 py-1 bg-purple-100 text-purple-600 rounded-md uppercase tracking-wider">
+                                <span key={idx} className="text-xs font-bold px-2.5 py-1 bg-purple-100 text-purple-600 rounded-md uppercase tracking-wider">
                                     {tag}
                                 </span>
                             ))}
@@ -675,14 +675,14 @@ Based on this information, please:
                         <input 
                             type="text" 
                             value={editBugData.title} onChange={e => setEditBugData({...editBugData, title: e.target.value})}
-                            className={`w-full text-xl md:text-2xl font-bold px-3 py-2 md:px-4 md:py-3 bg-white border-2 ${theme.inputBorder} rounded-xl md:rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} mb-3 md:mb-4`}
+                            className={`w-full text-2xl font-bold px-4 py-3 bg-white border-2 ${theme.inputBorder} rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} mb-4`}
                         />
                     ) : (
-                        <div className="group relative pr-8 md:pr-10 mb-3 md:mb-4">
-                            <h2 className={`text-xl md:text-3xl font-bold ${theme.textDark}`}>{selectedBug.title}</h2>
+                        <div className="group relative pr-10 mb-4">
+                            <h2 className={`text-3xl font-bold ${theme.textDark}`}>{selectedBug.title}</h2>
                             <button 
                                 onClick={() => copyBugId(selectedBug._id)}
-                                className="absolute top-1/2 -translate-y-1/2 -right-2 opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-gray-600 transition-opacity bg-gray-100 rounded-md flex items-center gap-1 text-[10px] md:text-xs font-bold"
+                                className="absolute top-1/2 -translate-y-1/2 -right-2 opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-gray-600 transition-opacity bg-gray-100 rounded-md flex items-center gap-1 text-xs font-bold"
                                 title="Copy Bug ID"
                             >
                                 {bugIdCopied ? <Check size={14} className="text-green-500" /> : <><Hash size={14}/> ID</>}
@@ -690,53 +690,53 @@ Based on this information, please:
                         </div>
                     )}
                     
-                    <div className="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-2">
+                    <div className="mb-4 flex items-center justify-between">
                          {selectedBug.createdBy && (
                              <div className="flex items-center gap-2 text-[#A88B6E] bg-white w-fit px-3 py-1.5 rounded-full shadow-sm border border-[#E5D4C3]">
-                                <UserIcon size={12} className="md:w-3.5 md:h-3.5" />
-                                <span className="text-[10px] md:text-xs font-bold tracking-wider">Reported by {selectedBug.createdBy.name}</span>
+                                <UserIcon size={14} />
+                                <span className="text-xs font-bold tracking-wider">Reported by {selectedBug.createdBy.name}</span>
                              </div>
                           )}
-                          <span className="text-[10px] md:text-xs font-bold text-gray-400 flex items-center gap-1"><Clock size={12} /> {timeAgo(selectedBug.createdAt)}</span>
+                          <span className="text-xs font-bold text-gray-400 flex items-center gap-1"><Clock size={12} /> {timeAgo(selectedBug.createdAt)}</span>
                     </div>
 
-                    <div className="mb-4 md:mb-6 flex-grow">
-                        <h3 className={`text-[10px] md:text-sm font-bold ${theme.textLight} mb-1.5 md:mb-2 uppercase tracking-wider`}>Description</h3>
+                    <div className="mb-6 flex-grow">
+                        <h3 className={`text-sm font-bold ${theme.textLight} mb-2 uppercase tracking-wider`}>Description</h3>
                         {isEditingBug ? (
                             <textarea 
                                 rows="3"
                                 onInput={handleTextareaInput} // Auto-expand
                                 value={editBugData.description} onChange={e => setEditBugData({...editBugData, description: e.target.value})}
-                                className={`w-full px-3 py-2 md:px-4 md:py-3 bg-white border-2 ${theme.inputBorder} rounded-xl md:rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm md:text-base resize-none overflow-hidden`}
+                                className={`w-full px-4 py-3 bg-white border-2 ${theme.inputBorder} rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} resize-none overflow-hidden`}
                             ></textarea>
                         ) : (
-                            <p className={`text-sm md:text-base ${theme.textDark} whitespace-pre-wrap`}>{selectedBug.description}</p>
+                            <p className={`text-base ${theme.textDark} whitespace-pre-wrap`}>{selectedBug.description}</p>
                         )}
                     </div>
 
-                    <div className="mt-auto flex gap-3 md:gap-4 pt-4 md:pt-6 border-t border-[#E5D4C3]">
+                    <div className="mt-auto flex gap-4 pt-6 border-t border-[#E5D4C3]">
                         {isEditingBug ? (
                             <>
-                                <button onClick={() => setIsEditingBug(false)} className="flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors flex items-center justify-center gap-2">
-                                    <X size={16} className="md:w-[18px] md:h-[18px]" /> Cancel
+                                <button onClick={() => setIsEditingBug(false)} className="flex-1 py-3 rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors flex items-center justify-center gap-2">
+                                    <X size={18} /> Cancel
                                 </button>
-                                <button onClick={handleSaveEdit} className={`flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 flex items-center justify-center gap-2`}>
-                                    <Save size={16} className="md:w-[18px] md:h-[18px]" /> Save
+                                <button onClick={handleSaveEdit} className={`flex-1 py-3 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 flex items-center justify-center gap-2`}>
+                                    <Save size={18} /> Save Changes
                                 </button>
                             </>
                         ) : (
                             <>
                                 {selectedBug.status === 'To Do' && (
-                                     <button onClick={() => handleUpdateStatus(selectedBug._id, 'In Progress', null)} className="flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-white text-blue-500 font-bold border-2 border-blue-200 hover:bg-blue-50 transition-colors flex items-center justify-center gap-2 shadow-sm">
+                                     <button onClick={() => handleUpdateStatus(selectedBug._id, 'In Progress', null)} className="flex-1 py-3 rounded-full bg-white text-blue-500 font-bold border-2 border-blue-200 hover:bg-blue-50 transition-colors flex items-center justify-center gap-2 shadow-sm">
                                         Start Working
                                      </button>
                                 )}
                                  {selectedBug.status === 'In Progress' && (
-                                     <button onClick={() => handleUpdateStatus(selectedBug._id, 'Squashed', null)} className="flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-green-500 text-white font-bold shadow-md hover:bg-green-600 transition-colors flex items-center justify-center gap-2">
-                                        <Check size={16} className="md:w-[18px] md:h-[18px]" /> Squash
+                                     <button onClick={() => handleUpdateStatus(selectedBug._id, 'Squashed', null)} className="flex-1 py-3 rounded-full bg-green-500 text-white font-bold shadow-md hover:bg-green-600 transition-colors flex items-center justify-center gap-2">
+                                        <Check size={18} /> Squash Bug
                                      </button>
                                 )}
-                                <button onClick={closeExpandedBug} className={`px-5 md:px-6 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-white ${theme.textLight} font-bold border-2 ${theme.inputBorder} hover:bg-gray-50 transition-colors shadow-sm`}>
+                                <button onClick={closeExpandedBug} className={`px-6 py-3 rounded-full bg-white ${theme.textLight} font-bold border-2 ${theme.inputBorder} hover:bg-gray-50 transition-colors shadow-sm`}>
                                     Close
                                 </button>
                             </>
@@ -745,53 +745,53 @@ Based on this information, please:
                 </div>
 
                 {/* Right Side: AI Assistant Tabs */}
-                <div className="w-full md:w-1/2 h-1/2 md:h-auto flex-1 flex flex-col bg-white/50 overflow-hidden border-t md:border-t-0 border-[#E5D4C3]">
+                <div className="w-1/2 flex flex-col bg-white/50 overflow-hidden">
                     
                     <div className="flex border-b border-[#E5D4C3] bg-white">
                         <button 
                             onClick={() => setAiTab('solution')}
-                            className={`flex-1 py-3 md:py-4 text-[10px] md:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 md:gap-2 transition-colors ${aiTab === 'solution' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
+                            className={`flex-1 py-4 text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${aiTab === 'solution' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
                         >
-                            <Bot size={16} className="md:w-[18px] md:h-[18px]" /> In-App AI
+                            <Bot size={18} /> In-App AI Fix
                         </button>
                         <button 
                             onClick={() => setAiTab('prompt')}
-                            className={`flex-1 py-3 md:py-4 text-[10px] md:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 md:gap-2 transition-colors ${aiTab === 'prompt' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
+                            className={`flex-1 py-4 text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${aiTab === 'prompt' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
                         >
-                            <Copy size={16} className="md:w-[18px] md:h-[18px]" /> Prompt
+                            <Copy size={18} /> Prompt Engine
                         </button>
                     </div>
 
-                    <div className="p-5 md:p-8 overflow-y-auto flex-grow">
+                    <div className="p-8 overflow-y-auto flex-grow">
                         {aiTab === 'solution' && (
                             <div className="animate-in fade-in h-full flex flex-col">
-                                <p className={`text-xs md:text-sm ${theme.textDark} mb-4 md:mb-6`}>
+                                <p className={`text-sm ${theme.textDark} mb-6`}>
                                     Ask the AI to instantly analyze this bug and suggest a fix directly in your dashboard.
                                 </p>
                                 
                                 {!aiSolution && !isAiLoading ? (
                                     <button 
                                         onClick={handleAskAI}
-                                        className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-purple-100 text-purple-700 font-bold border-2 border-purple-200 hover:bg-purple-200 transition-colors flex items-center justify-center gap-2 shadow-sm text-sm md:text-base"
+                                        className="w-full py-4 rounded-2xl bg-purple-100 text-purple-700 font-bold border-2 border-purple-200 hover:bg-purple-200 transition-colors flex items-center justify-center gap-2 shadow-sm"
                                     >
-                                        <Sparkles size={18} className="md:w-[20px] md:h-[20px]"/> Ask AI
+                                        <Sparkles size={20} /> Ask AI For Solution
                                     </button>
                                 ) : isAiLoading ? (
                                     <div className="flex-grow flex flex-col items-center justify-center text-purple-500 opacity-70">
-                                        <Bot size={36} className="mb-3 md:mb-4 animate-bounce md:w-[48px] md:h-[48px]" />
-                                        <p className="font-bold tracking-widest uppercase text-[10px] md:text-sm animate-pulse">Analyzing...</p>
+                                        <Bot size={48} className="mb-4 animate-bounce" />
+                                        <p className="font-bold tracking-widest uppercase text-sm animate-pulse">Analyzing Bug...</p>
                                     </div>
                                 ) : (
                                     <div className="flex-grow flex flex-col">
-                                        <h3 className="text-xs md:text-sm font-bold text-purple-600 mb-2 md:mb-3 uppercase tracking-wider flex items-center gap-1.5 md:gap-2">
-                                            <Sparkles size={14} className="md:w-[16px] md:h-[16px]"/> AI Suggestion
+                                        <h3 className="text-sm font-bold text-purple-600 mb-3 uppercase tracking-wider flex items-center gap-2">
+                                            <Sparkles size={16}/> AI Suggestion
                                         </h3>
-                                        <div className="flex-grow p-4 md:p-5 bg-white border-2 border-purple-200 rounded-xl md:rounded-2xl text-xs md:text-sm text-gray-700 overflow-y-auto whitespace-pre-wrap leading-relaxed shadow-inner">
+                                        <div className="flex-grow p-5 bg-white border-2 border-purple-200 rounded-2xl text-sm text-gray-700 overflow-y-auto whitespace-pre-wrap leading-relaxed shadow-inner">
                                             {formatAIResponse(aiSolution)}
                                         </div>
                                         <button 
                                             onClick={() => setAiSolution('')}
-                                            className="mt-3 md:mt-4 text-[10px] md:text-xs font-bold text-gray-400 hover:text-gray-600 uppercase tracking-wider self-center"
+                                            className="mt-4 text-xs font-bold text-gray-400 hover:text-gray-600 uppercase tracking-wider self-center"
                                         >
                                             Clear Response
                                         </button>
@@ -802,16 +802,16 @@ Based on this information, please:
 
                         {aiTab === 'prompt' && (
                             <div className="animate-in fade-in h-full flex flex-col">
-                                <p className={`text-xs md:text-sm ${theme.textDark} mb-4 md:mb-6`}>
+                                <p className={`text-sm ${theme.textDark} mb-6`}>
                                     Want to use your own custom GPT? Generate an optimized prompt tailored to this specific bug, then paste it into your favorite tool.
                                 </p>
 
                                 {!generatedPrompt ? (
                                     <button 
                                         onClick={generatePrompt}
-                                        className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-white text-gray-700 font-bold border-2 border-gray-200 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2 shadow-sm text-sm md:text-base"
+                                        className="w-full py-4 rounded-2xl bg-white text-gray-700 font-bold border-2 border-gray-200 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2 shadow-sm"
                                     >
-                                        <Copy size={18} className="md:w-[20px] md:h-[20px]"/> Generate Prompt
+                                        <Copy size={20} /> Generate Copy/Paste Prompt
                                     </button>
                                 ) : (
                                     <div className="flex-grow flex flex-col">
@@ -819,25 +819,25 @@ Based on this information, please:
                                             <textarea 
                                                 readOnly
                                                 value={generatedPrompt}
-                                                className={`flex-grow w-full p-4 md:p-5 bg-white border-2 border-gray-200 rounded-xl md:rounded-2xl text-xs md:text-sm font-mono text-gray-600 resize-none focus:outline-none shadow-inner`}
+                                                className={`flex-grow w-full p-5 bg-white border-2 border-gray-200 rounded-2xl text-sm font-mono text-gray-600 resize-none focus:outline-none shadow-inner`}
                                             />
                                             <button 
                                                 onClick={copyPrompt}
-                                                className="absolute top-2 right-2 md:top-4 md:right-4 p-1.5 md:p-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors shadow-sm"
+                                                className="absolute top-4 right-4 p-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors shadow-sm"
                                                 title="Copy Prompt"
                                             >
-                                                {promptCopied ? <Check size={16} /> : <Copy size={16} />}
+                                                {promptCopied ? <Check size={18} /> : <Copy size={18} />}
                                             </button>
                                         </div>
                                         
-                                        <div className="mt-4 md:mt-6">
-                                            <p className={`text-[10px] md:text-sm font-bold ${theme.textLight} mb-2 md:mb-3 uppercase tracking-wider`}>Try it here:</p>
-                                            <div className="flex gap-2 md:gap-3">
-                                                <a href="https://chat.openai.com/" target="_blank" rel="noreferrer" className="flex-1 py-2 md:py-3 bg-white border-2 border-gray-200 rounded-lg md:rounded-xl flex items-center justify-center gap-1.5 md:gap-2 text-[10px] md:text-sm font-bold text-gray-700 hover:border-green-400 hover:text-green-600 transition-colors shadow-sm">
-                                                    <MessageSquare size={14} className="md:w-[16px] md:h-[16px]"/> ChatGPT
+                                        <div className="mt-6">
+                                            <p className={`text-sm font-bold ${theme.textLight} mb-3 uppercase tracking-wider`}>Try it here:</p>
+                                            <div className="flex gap-3">
+                                                <a href="https://chat.openai.com/" target="_blank" rel="noreferrer" className="flex-1 py-3 bg-white border-2 border-gray-200 rounded-xl flex items-center justify-center gap-2 text-sm font-bold text-gray-700 hover:border-green-400 hover:text-green-600 transition-colors shadow-sm">
+                                                    <MessageSquare size={16} /> ChatGPT
                                                 </a>
-                                                <a href="https://gemini.google.com/" target="_blank" rel="noreferrer" className="flex-1 py-2 md:py-3 bg-white border-2 border-gray-200 rounded-lg md:rounded-xl flex items-center justify-center gap-1.5 md:gap-2 text-[10px] md:text-sm font-bold text-gray-700 hover:border-blue-400 hover:text-blue-600 transition-colors shadow-sm">
-                                                    <Sparkles size={14} className="md:w-[16px] md:h-[16px]"/> Gemini
+                                                <a href="https://gemini.google.com/" target="_blank" rel="noreferrer" className="flex-1 py-3 bg-white border-2 border-gray-200 rounded-xl flex items-center justify-center gap-2 text-sm font-bold text-gray-700 hover:border-blue-400 hover:text-blue-600 transition-colors shadow-sm">
+                                                    <Sparkles size={16} /> Gemini
                                                 </a>
                                             </div>
                                         </div>

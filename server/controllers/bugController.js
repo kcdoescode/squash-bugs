@@ -3,8 +3,8 @@ const { analyzeBugAndGenerateTags, suggestBugFix } = require('../utils/aiService
 
 const getBugs = async (req, res) => {
   try {
-    const { orgId } = req.params;
-    const bugs = await Bug.find({ organizationId: orgId })
+    // SECURE: We no longer pull orgId from the URL. We use the verified logged-in user.
+    const bugs = await Bug.find({ organizationId: req.user.organizationId })
       .populate('createdBy', 'name email')
       .sort({ createdAt: -1 });
     res.json(bugs);
@@ -15,17 +15,19 @@ const getBugs = async (req, res) => {
 
 const createBug = async (req, res) => {
   try {
-    const { title, description, priority, organizationId, createdBy } = req.body;
+    // We ignore organizationId and createdBy from req.body now.
+    const { title, description, priority } = req.body;
 
     const tags = await analyzeBugAndGenerateTags(title, description);
 
+    // SECURE: Force the org and creator to match the verified token
     const bug = await Bug.create({
       title,
       description,
       priority,
       tags, 
-      organizationId,
-      createdBy
+      organizationId: req.user.organizationId,
+      createdBy: req.user._id
     });
 
     const populatedBug = await Bug.findById(bug._id).populate('createdBy', 'name email');
@@ -40,15 +42,18 @@ const updateBug = async (req, res) => {
   try {
     const { id } = req.params;
     
+    // SECURE: Check if bug exists AND belongs to the user's organization before updating
+    const bug = await Bug.findById(id);
+    if (!bug) return res.status(404).json({ message: 'Bug not found' });
+    if (bug.organizationId.toString() !== req.user.organizationId.toString()) {
+        return res.status(403).json({ message: 'Unauthorized across organizations' });
+    }
+
     const updatedBug = await Bug.findByIdAndUpdate(
       id, 
       req.body, 
       { new: true } 
     ).populate('createdBy', 'name email');
-
-    if (!updatedBug) {
-        return res.status(404).json({ message: 'Bug not found' });
-    }
 
     res.json(updatedBug);
   } catch (error) {
@@ -59,16 +64,18 @@ const updateBug = async (req, res) => {
 const deleteBug = async (req, res) => {
   try {
     const { id } = req.params;
-    const { userId, userRole } = req.body; 
 
     const bug = await Bug.findById(id);
-    
-    if (!bug) {
-      return res.status(404).json({ message: 'Bug not found' });
+    if (!bug) return res.status(404).json({ message: 'Bug not found' });
+
+    // Security Check 1: Must be in the same organization
+    if (bug.organizationId.toString() !== req.user.organizationId.toString()) {
+      return res.status(403).json({ message: 'Unauthorized across organizations' });
     }
 
-    // Security Check: Only the creator OR an Admin can delete the bug
-    if (bug.createdBy.toString() !== userId && userRole !== 'Admin') {
+    // Security Check 2: Only the creator OR an Admin can delete the bug
+    // SECURE: We no longer trust req.body.userId. We look directly at the decrypted token (req.user).
+    if (bug.createdBy.toString() !== req.user._id.toString() && req.user.role !== 'Admin') {
       return res.status(403).json({ message: 'Not authorized to delete this bug' });
     }
 

@@ -1,9 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const { getBugs, createBug, updateBug, deleteBug, analyzeBug } = require('../controllers/bugController');
+const { protect } = require('../middleware/authMiddleware');
 
-// Route to get bugs requires the organization ID in the URL
-router.get('/:orgId', getBugs);
+// Security Check: Apply the protect middleware to ALL routes in this file
+router.use(protect);
+
+// Route to get bugs (No longer needs the orgId in the URL! It gets it from the token)
+router.get('/', getBugs);
 
 // Route to create a new bug
 router.post('/', createBug);
