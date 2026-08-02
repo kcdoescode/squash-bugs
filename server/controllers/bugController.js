@@ -1,9 +1,9 @@
 const Bug = require('../models/Bug');
 const { analyzeBugAndGenerateTags, suggestBugFix } = require('../utils/aiService');
+const cloudinary = require('../config/cloudinary');
 
 const getBugs = async (req, res) => {
   try {
-    // SECURE: We no longer pull orgId from the URL. We use the verified logged-in user.
     const bugs = await Bug.find({ organizationId: req.user.organizationId })
       .populate('createdBy', 'name email')
       .sort({ createdAt: -1 });
@@ -15,25 +15,36 @@ const getBugs = async (req, res) => {
 
 const createBug = async (req, res) => {
   try {
-    // We ignore organizationId and createdBy from req.body now.
-    const { title, description, priority } = req.body;
+    const { title, description, priority, image } = req.body;
 
+    // 1. Generate Tags using AI
     const tags = await analyzeBugAndGenerateTags(title, description);
 
-    // SECURE: Force the org and creator to match the verified token
+    // 2. Upload Image to Cloudinary (If provided)
+    let imageUrl = '';
+    if (image) {
+      const uploadResponse = await cloudinary.uploader.upload(image, {
+        folder: 'squash_bugs', // Puts it in a neat folder in your Cloudinary account
+      });
+      imageUrl = uploadResponse.secure_url;
+    }
+
+    // 3. Save Bug to MongoDB
     const bug = await Bug.create({
       title,
       description,
       priority,
+      imageUrl, // Saving the Cloudinary web link!
       tags, 
       organizationId: req.user.organizationId,
       createdBy: req.user._id
     });
 
     const populatedBug = await Bug.findById(bug._id).populate('createdBy', 'name email');
-
     res.status(201).json(populatedBug);
+
   } catch (error) {
+    console.error("Bug Creation Error:", error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -42,7 +53,6 @@ const updateBug = async (req, res) => {
   try {
     const { id } = req.params;
     
-    // SECURE: Check if bug exists AND belongs to the user's organization before updating
     const bug = await Bug.findById(id);
     if (!bug) return res.status(404).json({ message: 'Bug not found' });
     if (bug.organizationId.toString() !== req.user.organizationId.toString()) {
@@ -68,13 +78,10 @@ const deleteBug = async (req, res) => {
     const bug = await Bug.findById(id);
     if (!bug) return res.status(404).json({ message: 'Bug not found' });
 
-    // Security Check 1: Must be in the same organization
     if (bug.organizationId.toString() !== req.user.organizationId.toString()) {
       return res.status(403).json({ message: 'Unauthorized across organizations' });
     }
 
-    // Security Check 2: Only the creator OR an Admin can delete the bug
-    // SECURE: We no longer trust req.body.userId. We look directly at the decrypted token (req.user).
     if (bug.createdBy.toString() !== req.user._id.toString() && req.user.role !== 'Admin') {
       return res.status(403).json({ message: 'Not authorized to delete this bug' });
     }

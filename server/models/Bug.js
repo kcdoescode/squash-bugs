@@ -19,6 +19,10 @@ const bugSchema = new mongoose.Schema({
     enum: ['Low', 'Medium', 'High', 'Critical'],
     default: 'Medium'
   },
+  imageUrl: {
+    type: String,
+    default: ''
+  },
   tags: [{
     type: String
   }],

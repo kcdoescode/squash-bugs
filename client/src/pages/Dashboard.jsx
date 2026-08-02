@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2 } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon } from 'lucide-react';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -12,13 +12,11 @@ const theme = {
   inputBorder: "border-[#E5D4C3]",
 };
 
-// Utility to clean up AI markdown asterisks
 const formatAIResponse = (text) => {
     if (!text) return "";
     return text.replace(/\*\*(.*?)\*\*/g, '$1'); 
 };
 
-// Utility to format timestamps into "2 hours ago" format
 const timeAgo = (dateStr) => {
     if (!dateStr) return '';
     const date = new Date(dateStr);
@@ -41,35 +39,29 @@ export default function Dashboard() {
   const [user, setUser] = useState(null);
   const [bugs, setBugs] = useState([]);
   
-  // App States
   const [isFetching, setIsFetching] = useState(true);
   const [isNewBugModalOpen, setIsNewBugModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   
-  // Expanded Bug View & Edit State
   const [selectedBug, setSelectedBug] = useState(null);
   const [isEditingBug, setIsEditingBug] = useState(false);
   const [editBugData, setEditBugData] = useState({ title: '', description: '', priority: '' });
   const [bugIdCopied, setBugIdCopied] = useState(false);
   
-  // AI States
   const [aiTab, setAiTab] = useState('solution');
   const [generatedPrompt, setGeneratedPrompt] = useState('');
   const [promptCopied, setPromptCopied] = useState(false);
   const [aiSolution, setAiSolution] = useState('');
   const [isAiLoading, setIsAiLoading] = useState(false);
   
-  // Create Form State
   const [newBug, setNewBug] = useState({ title: '', description: '', priority: 'Medium' });
+  const [imagePreview, setImagePreview] = useState(null); // NEW: Holds the base64 image
+  const [isUploading, setIsUploading] = useState(false); // NEW: Upload loading state
 
-  // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState('');
-
-  // Native Drag & Drop State
   const [draggingBugId, setDraggingBugId] = useState(null);
 
-  // NEW: Helper to securely attach token to all requests
   const getAuthHeaders = () => ({
     'Content-Type': 'application/json',
     'Authorization': `Bearer ${localStorage.getItem('token')}`
@@ -84,7 +76,6 @@ export default function Dashboard() {
     } else if (userData) {
       const parsedUser = JSON.parse(userData);
       setUser(parsedUser);
-      // Backend now securely determines the organization from the token!
       fetchBugs(); 
     }
   }, [navigate]);
@@ -92,7 +83,6 @@ export default function Dashboard() {
   const fetchBugs = async () => {
     try {
       setIsFetching(true);
-      // Removed orgId from URL. Replaced with secure headers!
       const response = await fetch(`http://localhost:5000/api/bugs`, {
         headers: getAuthHeaders()
       });
@@ -127,14 +117,29 @@ export default function Dashboard() {
       setTimeout(() => setBugIdCopied(false), 2000);
   };
 
+  // --- NEW: Handle Image Selection ---
+  const handleImageChange = (e) => {
+      const file = e.target.files[0];
+      if (file) {
+          const reader = new FileReader();
+          reader.readAsDataURL(file);
+          reader.onloadend = () => {
+              setImagePreview(reader.result); // Turns image into the long text string (Base64)
+          };
+      }
+  };
+
   const handleCreateBug = async (e) => {
     e.preventDefault();
+    setIsUploading(true);
     try {
       const response = await fetch('http://localhost:5000/api/bugs', {
         method: 'POST',
         headers: getAuthHeaders(),
-        // No longer sending orgId or createdBy from frontend! Backend handles it securely.
-        body: JSON.stringify(newBug),
+        body: JSON.stringify({
+            ...newBug,
+            image: imagePreview // Send the secret code to backend!
+        }),
       });
 
       if (response.ok) {
@@ -142,16 +147,18 @@ export default function Dashboard() {
         setBugs([createdBug, ...bugs]);
         setIsNewBugModalOpen(false);
         setNewBug({ title: '', description: '', priority: 'Medium' });
+        setImagePreview(null); // Clear image preview
       }
     } catch (error) {
       console.error("Error creating bug", error);
+    } finally {
+        setIsUploading(false);
     }
   };
 
   const handleUpdateStatus = async (bugId, newStatus, e) => {
     if (e) e.stopPropagation(); 
     
-    // Optimistic UI Update for snappier Drag & Drop
     const originalBugs = [...bugs];
     setBugs(bugs.map(bug => bug._id === bugId ? { ...bug, status: newStatus } : bug));
 
@@ -194,11 +201,9 @@ export default function Dashboard() {
       }
   };
 
-  // --- NEW: Handle Delete Bug ---
   const handleDeleteBug = async (bugId) => {
       if (!window.confirm("Are you sure you want to delete this bug permanently?")) return;
 
-      // Optimistic delete
       const originalBugs = [...bugs];
       setBugs(bugs.filter(b => b._id !== bugId));
       closeExpandedBug();
@@ -207,17 +212,16 @@ export default function Dashboard() {
           const response = await fetch(`http://localhost:5000/api/bugs/${bugId}`, {
               method: 'DELETE',
               headers: getAuthHeaders()
-              // Removed insecure user tracking body entirely
           });
 
           if (!response.ok) {
-              setBugs(originalBugs); // Revert on failure
+              setBugs(originalBugs); 
               const errorData = await response.json();
               alert(`Failed to delete bug: ${errorData.message}`);
           }
       } catch (error) {
           console.error("Error deleting bug", error);
-          setBugs(originalBugs); // Revert on network error
+          setBugs(originalBugs); 
           alert("A network error occurred while trying to delete the bug.");
       }
   };
@@ -286,7 +290,6 @@ Based on this information, please:
       setEditBugData({ title: bug.title, description: bug.description, priority: bug.priority });
   };
 
-  // Textarea auto-expand handler
   const handleTextareaInput = (e) => {
       e.target.style.height = 'auto';
       e.target.style.height = `${e.target.scrollHeight}px`;
@@ -310,7 +313,6 @@ Based on this information, please:
   const inProgressBugs = filteredBugs.filter(b => b.status === 'In Progress');
   const squashedBugs = filteredBugs.filter(b => b.status === 'Squashed');
 
-  // Skeleton Card Component
   const SkeletonCard = () => (
       <div className="bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] animate-pulse flex flex-col h-32">
           <div className="flex justify-between items-start mb-2">
@@ -363,7 +365,6 @@ Based on this information, please:
         </div>
       </nav>
 
-      {/* Search and Filter Bar */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
         <div className="flex-1 flex flex-col sm:flex-row gap-4 w-full md:w-auto">
            <div className="relative flex-1 max-w-md">
@@ -434,7 +435,7 @@ Based on this information, please:
                 onDragStart={() => setDraggingBugId(bug._id)}
                 onDragEnd={() => setDraggingBugId(null)}
                 onClick={() => openExpandedBug(bug)}
-                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] cursor-pointer hover:-translate-y-1 hover:shadow-md transition-all duration-200 group flex flex-col ${draggingBugId === bug._id ? 'opacity-50 scale-95' : ''}`}
+                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] cursor-pointer hover:-translate-y-1 hover:shadow-md transition-all duration-200 group flex flex-col ${draggingBugId === bug._id ? 'opacity-50 scale-95' : ''} ${bug.priority === 'Critical' ? 'border-l-4 border-l-red-400' : bug.priority === 'High' ? 'border-l-4 border-l-orange-400' : bug.priority === 'Medium' ? 'border-l-4 border-l-yellow-400' : 'border-l-4 border-l-gray-300'}`}
             >
               <div className="flex justify-between items-start mb-2">
                 <span className={`text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider ${bug.priority === 'Critical' ? 'bg-red-100 text-red-600' : bug.priority === 'High' ? 'bg-orange-100 text-orange-600' : 'bg-gray-100 text-gray-600'}`}>
@@ -451,14 +452,15 @@ Based on this information, please:
                         ))}
                      </div>
                   )}
-                  {bug.createdBy && (
-                     <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
-                        <div className="flex items-center gap-1.5 text-[#A88B6E]">
-                            <UserIcon size={12} />
-                            <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                        </div>
-                     </div>
-                  )}
+                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
+                      {bug.createdBy && (
+                          <div className="flex items-center gap-1.5 text-[#A88B6E]">
+                              <UserIcon size={12} />
+                              <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
+                          </div>
+                      )}
+                      {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                  </div>
               </div>
             </div>
           ))}
@@ -492,7 +494,7 @@ Based on this information, please:
                 onDragStart={() => setDraggingBugId(bug._id)}
                 onDragEnd={() => setDraggingBugId(null)}
                 onClick={() => openExpandedBug(bug)}
-                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] cursor-pointer hover:-translate-y-1 hover:shadow-md transition-all duration-200 group flex flex-col ${draggingBugId === bug._id ? 'opacity-50 scale-95' : ''}`}
+                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] cursor-pointer hover:-translate-y-1 hover:shadow-md transition-all duration-200 group flex flex-col ${draggingBugId === bug._id ? 'opacity-50 scale-95' : ''} ${bug.priority === 'Critical' ? 'border-l-4 border-l-red-400' : bug.priority === 'High' ? 'border-l-4 border-l-orange-400' : bug.priority === 'Medium' ? 'border-l-4 border-l-yellow-400' : 'border-l-4 border-l-gray-300'}`}
              >
              <div className="flex justify-between items-start mb-2">
                <span className={`text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider ${bug.priority === 'Critical' ? 'bg-red-100 text-red-600' : bug.priority === 'High' ? 'bg-orange-100 text-orange-600' : 'bg-gray-100 text-gray-600'}`}>
@@ -509,14 +511,15 @@ Based on this information, please:
                         ))}
                      </div>
                   )}
-                  {bug.createdBy && (
-                     <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
-                        <div className="flex items-center gap-1.5 text-[#A88B6E]">
-                            <UserIcon size={12} />
-                            <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                        </div>
-                     </div>
-                  )}
+                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
+                      {bug.createdBy && (
+                          <div className="flex items-center gap-1.5 text-[#A88B6E]">
+                              <UserIcon size={12} />
+                              <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
+                          </div>
+                      )}
+                      {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                  </div>
               </div>
            </div>
           ))}
@@ -550,7 +553,7 @@ Based on this information, please:
                 onDragStart={() => setDraggingBugId(bug._id)}
                 onDragEnd={() => setDraggingBugId(null)}
                 onClick={() => openExpandedBug(bug)}
-                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] opacity-60 cursor-pointer hover:opacity-100 hover:-translate-y-1 hover:shadow-md transition-all duration-200 flex flex-col ${draggingBugId === bug._id ? 'opacity-30 scale-95' : ''}`}
+                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] opacity-60 cursor-pointer hover:opacity-100 hover:-translate-y-1 hover:shadow-md transition-all duration-200 flex flex-col ${draggingBugId === bug._id ? 'opacity-30 scale-95' : ''} ${bug.priority === 'Critical' ? 'border-l-4 border-l-red-400' : bug.priority === 'High' ? 'border-l-4 border-l-orange-400' : bug.priority === 'Medium' ? 'border-l-4 border-l-yellow-400' : 'border-l-4 border-l-gray-300'}`}
              >
              <div className="flex justify-between items-start mb-2">
                <span className={`text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider ${bug.priority === 'Critical' ? 'bg-red-100 text-red-600' : bug.priority === 'High' ? 'bg-orange-100 text-orange-600' : 'bg-gray-100 text-gray-600'}`}>
@@ -568,14 +571,15 @@ Based on this information, please:
                         ))}
                      </div>
                   )}
-                  {bug.createdBy && (
-                     <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-200 opacity-60">
-                        <div className="flex items-center gap-1.5 text-gray-500">
-                            <UserIcon size={12} />
-                            <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                        </div>
-                     </div>
-                  )}
+                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-200 opacity-60">
+                      {bug.createdBy && (
+                          <div className="flex items-center gap-1.5 text-gray-500">
+                              <UserIcon size={12} />
+                              <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
+                          </div>
+                      )}
+                      {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                  </div>
               </div>
            </div>
           ))}
@@ -602,7 +606,7 @@ Based on this information, please:
                 <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Description</label>
                 <textarea 
                   required rows="3"
-                  onInput={handleTextareaInput} // Auto-expand
+                  onInput={handleTextareaInput}
                   value={newBug.description} onChange={e => setNewBug({...newBug, description: e.target.value})}
                   className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} resize-none overflow-hidden`}
                   placeholder="Steps to reproduce..."
@@ -622,12 +626,33 @@ Based on this information, please:
                 </select>
               </div>
 
+              {/* NEW: Screenshot Upload UI */}
+              <div>
+                <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Attach Screenshot (Optional)</label>
+                <label className={`flex flex-col items-center justify-center w-full h-32 px-4 transition bg-white border-2 border-dashed ${theme.inputBorder} rounded-2xl hover:bg-gray-50 cursor-pointer`}>
+                    {imagePreview ? (
+                        <div className="relative w-full h-full flex items-center justify-center">
+                           <img src={imagePreview} alt="Preview" className="max-h-full rounded-lg object-contain" />
+                           <div className="absolute inset-0 bg-black/40 opacity-0 hover:opacity-100 transition-opacity flex items-center justify-center rounded-lg">
+                               <span className="text-white font-bold text-sm">Change Image</span>
+                           </div>
+                        </div>
+                    ) : (
+                        <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                            <ImageIcon size={24} className="text-gray-400 mb-2" />
+                            <p className="text-sm text-gray-500"><span className="font-semibold">Click to upload</span></p>
+                        </div>
+                    )}
+                    <input type="file" className="hidden" accept="image/png, image/jpeg, image/gif" onChange={handleImageChange} />
+                </label>
+              </div>
+
               <div className="flex gap-4 mt-8">
                 <button type="button" onClick={() => setIsNewBugModalOpen(false)} className="flex-1 py-3 rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors">
                   Cancel
                 </button>
-                <button type="submit" className={`flex-1 py-3 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95`}>
-                  Save Bug
+                <button type="submit" disabled={isUploading} className={`flex-1 py-3 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 disabled:opacity-70 flex justify-center items-center gap-2`}>
+                  {isUploading ? <><CircleDashed size={18} className="animate-spin" /> Uploading...</> : 'Save Bug'}
                 </button>
               </div>
             </form>
@@ -643,9 +668,7 @@ Based on this information, please:
                 {/* Left Side: Bug Details */}
                 <div className="w-full md:w-1/2 h-1/2 md:h-auto flex-1 p-5 md:p-8 border-b md:border-b-0 md:border-r border-[#E5D4C3] overflow-y-auto flex flex-col relative">
                     
-                    {/* NEW: Wrapper for top-right actions (Delete & Edit) */}
                     <div className="absolute top-4 right-4 md:top-8 md:right-8 flex gap-2 z-10">
-                        {/* DELETE TOGGLE BUTTON - Show if Admin OR creator */}
                         {(selectedBug.createdBy?._id === user._id || user.role === 'Admin') && (
                            <button 
                              onClick={() => handleDeleteBug(selectedBug._id)}
@@ -656,7 +679,6 @@ Based on this information, please:
                            </button>
                         )}
 
-                        {/* EDIT TOGGLE BUTTON - Show only if current user created it */}
                         {selectedBug.createdBy && selectedBug.createdBy._id === user._id && !isEditingBug && (
                            <button 
                              onClick={() => setIsEditingBug(true)}
@@ -731,12 +753,25 @@ Based on this information, please:
                         {isEditingBug ? (
                             <textarea 
                                 rows="3"
-                                onInput={handleTextareaInput} // Auto-expand
+                                onInput={handleTextareaInput}
                                 value={editBugData.description} onChange={e => setEditBugData({...editBugData, description: e.target.value})}
                                 className={`w-full px-3 py-2 md:px-4 md:py-3 bg-white border-2 ${theme.inputBorder} rounded-xl md:rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm md:text-base resize-none overflow-hidden`}
                             ></textarea>
                         ) : (
                             <p className={`text-sm md:text-base ${theme.textDark} whitespace-pre-wrap`}>{selectedBug.description}</p>
+                        )}
+                        
+                        {/* NEW: Render Bug Image if it exists */}
+                        {!isEditingBug && selectedBug.imageUrl && (
+                             <div className="mt-6 border-2 border-[#E5D4C3] rounded-2xl overflow-hidden shadow-sm">
+                                 <div className="bg-[#E5D4C3]/30 px-3 py-2 border-b border-[#E5D4C3] flex items-center gap-2">
+                                    <ImageIcon size={14} className={theme.textLight} />
+                                    <span className={`text-[10px] font-bold uppercase tracking-wider ${theme.textLight}`}>Attached Screenshot</span>
+                                 </div>
+                                 <a href={selectedBug.imageUrl} target="_blank" rel="noreferrer">
+                                    <img src={selectedBug.imageUrl} alt="Bug screenshot" className="w-full h-auto object-cover hover:opacity-90 transition-opacity cursor-zoom-in" />
+                                 </a>
+                             </div>
                         )}
                     </div>
 
@@ -778,13 +813,13 @@ Based on this information, please:
                             onClick={() => setAiTab('solution')}
                             className={`flex-1 py-3 md:py-4 text-[10px] md:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 md:gap-2 transition-colors ${aiTab === 'solution' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
                         >
-                            <Bot size={16} className="md:w-[18px] md:h-[18px]" /> In-App AI Fix
+                            <Bot size={16} className="md:w-[18px] md:h-[18px]" /> In-App AI
                         </button>
                         <button 
                             onClick={() => setAiTab('prompt')}
                             className={`flex-1 py-3 md:py-4 text-[10px] md:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 md:gap-2 transition-colors ${aiTab === 'prompt' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
                         >
-                            <Copy size={16} className="md:w-[18px] md:h-[18px]" /> Prompt Engine
+                            <Copy size={16} className="md:w-[18px] md:h-[18px]" /> Prompt
                         </button>
                     </div>
 
@@ -800,12 +835,12 @@ Based on this information, please:
                                         onClick={handleAskAI}
                                         className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-purple-100 text-purple-700 font-bold border-2 border-purple-200 hover:bg-purple-200 transition-colors flex items-center justify-center gap-2 shadow-sm text-sm md:text-base"
                                     >
-                                        <Sparkles size={18} className="md:w-[20px] md:h-[20px]"/> Ask AI For Solution
+                                        <Sparkles size={18} className="md:w-[20px] md:h-[20px]"/> Ask AI
                                     </button>
                                 ) : isAiLoading ? (
                                     <div className="flex-grow flex flex-col items-center justify-center text-purple-500 opacity-70">
                                         <Bot size={36} className="mb-3 md:mb-4 animate-bounce md:w-[48px] md:h-[48px]" />
-                                        <p className="font-bold tracking-widest uppercase text-[10px] md:text-sm animate-pulse">Analyzing Bug...</p>
+                                        <p className="font-bold tracking-widest uppercase text-[10px] md:text-sm animate-pulse">Analyzing...</p>
                                     </div>
                                 ) : (
                                     <div className="flex-grow flex flex-col">
@@ -829,7 +864,7 @@ Based on this information, please:
                         {aiTab === 'prompt' && (
                             <div className="animate-in fade-in h-full flex flex-col">
                                 <p className={`text-xs md:text-sm ${theme.textDark} mb-4 md:mb-6`}>
-                                    Want to use your own custom GPT? Generate an optimized prompt tailored to this specific bug, then paste it into your favorite tool.
+                                    Generate an optimized prompt tailored to this specific bug, then paste it into your favorite tool.
                                 </p>
 
                                 {!generatedPrompt ? (
@@ -837,7 +872,7 @@ Based on this information, please:
                                         onClick={generatePrompt}
                                         className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-white text-gray-700 font-bold border-2 border-gray-200 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2 shadow-sm text-sm md:text-base"
                                     >
-                                        <Copy size={18} className="md:w-[20px] md:h-[20px]"/> Generate Copy/Paste Prompt
+                                        <Copy size={18} className="md:w-[20px] md:h-[20px]"/> Generate Prompt
                                     </button>
                                 ) : (
                                     <div className="flex-grow flex flex-col">
