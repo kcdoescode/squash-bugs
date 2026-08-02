@@ -26,6 +26,11 @@ const bugSchema = new mongoose.Schema({
   tags: [{
     type: String
   }],
+  comments: [{
+    text: { type: String, required: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    createdAt: { type: Date, default: Date.now }
+  }],
   organizationId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Organization',

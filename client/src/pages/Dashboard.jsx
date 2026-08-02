@@ -48,6 +48,10 @@ export default function Dashboard() {
   const [editBugData, setEditBugData] = useState({ title: '', description: '', priority: '' });
   const [bugIdCopied, setBugIdCopied] = useState(false);
   
+  // NEW: Comment States
+  const [newComment, setNewComment] = useState('');
+  const [isSubmittingComment, setIsSubmittingComment] = useState(false);
+  
   const [aiTab, setAiTab] = useState('solution');
   const [generatedPrompt, setGeneratedPrompt] = useState('');
   const [promptCopied, setPromptCopied] = useState(false);
@@ -55,8 +59,8 @@ export default function Dashboard() {
   const [isAiLoading, setIsAiLoading] = useState(false);
   
   const [newBug, setNewBug] = useState({ title: '', description: '', priority: 'Medium' });
-  const [imagePreview, setImagePreview] = useState(null); // NEW: Holds the base64 image
-  const [isUploading, setIsUploading] = useState(false); // NEW: Upload loading state
+  const [imagePreview, setImagePreview] = useState(null); 
+  const [isUploading, setIsUploading] = useState(false); 
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState('');
@@ -117,14 +121,13 @@ export default function Dashboard() {
       setTimeout(() => setBugIdCopied(false), 2000);
   };
 
-  // --- NEW: Handle Image Selection ---
   const handleImageChange = (e) => {
       const file = e.target.files[0];
       if (file) {
           const reader = new FileReader();
           reader.readAsDataURL(file);
           reader.onloadend = () => {
-              setImagePreview(reader.result); // Turns image into the long text string (Base64)
+              setImagePreview(reader.result); 
           };
       }
   };
@@ -138,7 +141,7 @@ export default function Dashboard() {
         headers: getAuthHeaders(),
         body: JSON.stringify({
             ...newBug,
-            image: imagePreview // Send the secret code to backend!
+            image: imagePreview 
         }),
       });
 
@@ -147,7 +150,7 @@ export default function Dashboard() {
         setBugs([createdBug, ...bugs]);
         setIsNewBugModalOpen(false);
         setNewBug({ title: '', description: '', priority: 'Medium' });
-        setImagePreview(null); // Clear image preview
+        setImagePreview(null); 
       }
     } catch (error) {
       console.error("Error creating bug", error);
@@ -223,6 +226,36 @@ export default function Dashboard() {
           console.error("Error deleting bug", error);
           setBugs(originalBugs); 
           alert("A network error occurred while trying to delete the bug.");
+      }
+  };
+
+  // --- NEW: Handle Add Comment ---
+  const handleAddComment = async (e) => {
+      e.preventDefault();
+      if (!newComment.trim()) return;
+      setIsSubmittingComment(true);
+      
+      try {
+          const response = await fetch(`http://localhost:5000/api/bugs/${selectedBug._id}/comments`, {
+              method: 'POST',
+              headers: getAuthHeaders(),
+              body: JSON.stringify({ text: newComment })
+          });
+          
+          if (response.ok) {
+              const updatedBug = await response.json();
+              setBugs(bugs.map(b => b._id === updatedBug._id ? updatedBug : b));
+              setSelectedBug(updatedBug);
+              setNewComment('');
+          } else {
+              const errorData = await response.json();
+              alert(`Failed to add comment: ${errorData.message}`);
+          }
+      } catch (error) {
+          console.error("Error adding comment", error);
+          alert("A network error occurred while adding the comment.");
+      } finally {
+          setIsSubmittingComment(false);
       }
   };
 
@@ -407,7 +440,6 @@ Based on this information, please:
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
-        {/* TO DO COLUMN */}
         <div 
           className={`flex flex-col gap-4 p-4 rounded-[2rem] ${theme.cardBg} border border-white/50 h-[70vh] overflow-y-auto shadow-sm`}
           onDragOver={(e) => e.preventDefault()}
@@ -466,7 +498,6 @@ Based on this information, please:
           ))}
         </div>
 
-        {/* IN PROGRESS COLUMN */}
         <div 
            className={`flex flex-col gap-4 p-4 rounded-[2rem] ${theme.cardBg} border border-white/50 h-[70vh] overflow-y-auto shadow-sm`}
            onDragOver={(e) => e.preventDefault()}
@@ -525,7 +556,6 @@ Based on this information, please:
           ))}
         </div>
 
-        {/* SQUASHED COLUMN */}
         <div 
            className={`flex flex-col gap-4 p-4 rounded-[2rem] ${theme.cardBg} border border-white/50 h-[70vh] overflow-y-auto shadow-sm`}
            onDragOver={(e) => e.preventDefault()}
@@ -626,7 +656,6 @@ Based on this information, please:
                 </select>
               </div>
 
-              {/* NEW: Screenshot Upload UI */}
               <div>
                 <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Attach Screenshot (Optional)</label>
                 <label className={`flex flex-col items-center justify-center w-full h-32 px-4 transition bg-white border-2 border-dashed ${theme.inputBorder} rounded-2xl hover:bg-gray-50 cursor-pointer`}>
@@ -761,7 +790,6 @@ Based on this information, please:
                             <p className={`text-sm md:text-base ${theme.textDark} whitespace-pre-wrap`}>{selectedBug.description}</p>
                         )}
                         
-                        {/* NEW: Render Bug Image if it exists */}
                         {!isEditingBug && selectedBug.imageUrl && (
                              <div className="mt-6 border-2 border-[#E5D4C3] rounded-2xl overflow-hidden shadow-sm">
                                  <div className="bg-[#E5D4C3]/30 px-3 py-2 border-b border-[#E5D4C3] flex items-center gap-2">
@@ -772,6 +800,50 @@ Based on this information, please:
                                     <img src={selectedBug.imageUrl} alt="Bug screenshot" className="w-full h-auto object-cover hover:opacity-90 transition-opacity cursor-zoom-in" />
                                  </a>
                              </div>
+                        )}
+                        
+                        {/* NEW: Comments Section */}
+                        {!isEditingBug && (
+                            <div className="mt-6 md:mt-8 border-t border-[#E5D4C3] pt-4 md:pt-6">
+                                <h3 className={`text-[10px] md:text-sm font-bold ${theme.textLight} mb-3 md:mb-4 uppercase tracking-wider flex items-center gap-2`}>
+                                    <MessageSquare size={16} /> Activity & Comments
+                                </h3>
+                                
+                                <div className="space-y-3 mb-4 max-h-48 overflow-y-auto pr-2">
+                                    {selectedBug.comments?.length > 0 ? (
+                                        selectedBug.comments.map(comment => (
+                                            <div key={comment._id} className="bg-white/80 p-3 md:p-4 rounded-xl md:rounded-2xl border border-[#E5D4C3]">
+                                                <div className="flex justify-between items-start mb-1.5">
+                                                    <span className="text-[10px] md:text-xs font-bold text-[#5C4A3D] flex items-center gap-1.5">
+                                                        <UserIcon size={12} className="text-[#A88B6E]"/> {comment.createdBy?.name || 'Unknown User'}
+                                                    </span>
+                                                    <span className="text-[9px] md:text-[10px] font-bold text-gray-400">{timeAgo(comment.createdAt)}</span>
+                                                </div>
+                                                <p className="text-xs md:text-sm text-gray-700 whitespace-pre-wrap">{comment.text}</p>
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <p className="text-xs md:text-sm text-gray-400 italic text-center py-4">No comments yet. Start the discussion!</p>
+                                    )}
+                                </div>
+                                
+                                <form onSubmit={handleAddComment} className="flex gap-2">
+                                    <input 
+                                        type="text" 
+                                        value={newComment} 
+                                        onChange={(e) => setNewComment(e.target.value)}
+                                        placeholder="Add a comment..." 
+                                        className={`flex-grow px-3 py-2 md:px-4 md:py-2.5 text-xs md:text-sm bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark}`}
+                                    />
+                                    <button 
+                                        type="submit" 
+                                        disabled={!newComment.trim() || isSubmittingComment}
+                                        className={`px-4 py-2 md:px-5 md:py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white text-xs md:text-sm font-bold transition-all shadow-md disabled:opacity-50 active:scale-95`}
+                                    >
+                                        Post
+                                    </button>
+                                </form>
+                            </div>
                         )}
                     </div>
 

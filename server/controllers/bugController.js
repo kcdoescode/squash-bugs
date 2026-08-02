@@ -6,6 +6,7 @@ const getBugs = async (req, res) => {
   try {
     const bugs = await Bug.find({ organizationId: req.user.organizationId })
       .populate('createdBy', 'name email')
+      .populate('comments.createdBy', 'name email')
       .sort({ createdAt: -1 });
     res.json(bugs);
   } catch (error) {
@@ -40,7 +41,9 @@ const createBug = async (req, res) => {
       createdBy: req.user._id
     });
 
-    const populatedBug = await Bug.findById(bug._id).populate('createdBy', 'name email');
+    const populatedBug = await Bug.findById(bug._id)
+      .populate('createdBy', 'name email')
+      .populate('comments.createdBy', 'name email');
     res.status(201).json(populatedBug);
 
   } catch (error) {
@@ -63,7 +66,9 @@ const updateBug = async (req, res) => {
       id, 
       req.body, 
       { new: true } 
-    ).populate('createdBy', 'name email');
+    )
+    .populate('createdBy', 'name email')
+    .populate('comments.createdBy', 'name email');
 
     res.json(updatedBug);
   } catch (error) {
@@ -103,4 +108,35 @@ const analyzeBug = async (req, res) => {
     }
 };
 
-module.exports = { getBugs, createBug, updateBug, deleteBug, analyzeBug };
+const addComment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { text } = req.body;
+    
+    const bug = await Bug.findById(id);
+    if (!bug) return res.status(404).json({ message: 'Bug not found' });
+    
+    if (bug.organizationId.toString() !== req.user.organizationId.toString()) {
+        return res.status(403).json({ message: 'Unauthorized across organizations' });
+    }
+
+    // Add the new comment to the array
+    bug.comments.push({
+      text,
+      createdBy: req.user._id
+    });
+
+    await bug.save();
+
+    // Send back the bug with the updated comments and user names
+    const updatedBug = await Bug.findById(id)
+      .populate('createdBy', 'name email')
+      .populate('comments.createdBy', 'name email');
+      
+    res.json(updatedBug);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+module.exports = { getBugs, createBug, updateBug, deleteBug, analyzeBug, addComment };
