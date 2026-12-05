@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Lock, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -13,15 +13,16 @@ const theme = {
 
 export default function Login() {
   const navigate = useNavigate();
-  
-  // 1. State for inputs and errors
+
+  // 1. State for inputs, errors, and password visibility
   const [formData, setFormData] = useState({
     email: '',
     password: ''
   });
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
-  // 2. Handle typing
+  // 2. Handle typing in form inputs
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
@@ -29,7 +30,7 @@ export default function Login() {
   // 3. Submit credentials to the backend
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(''); 
+    setError('');
 
     try {
       const response = await fetch('http://localhost:5000/api/auth/login', {
@@ -43,14 +44,13 @@ export default function Login() {
       const data = await response.json();
 
       if (response.ok) {
-        // Success! Save token and redirect
+        // Save JWT token and user details, then navigate directly to the dashboard
         localStorage.setItem('token', data.token);
         localStorage.setItem('user', JSON.stringify(data));
-        alert('Welcome back to your workspace!');
         navigate('/dashboard');
       } else {
-        // Show error ("Invalid email or password")
-        setError(data.message);
+        // Show server error (e.g., "Invalid email or password")
+        setError(data.message || 'Invalid email or password');
       }
     } catch (err) {
       setError('Failed to connect to the server.');
@@ -60,9 +60,14 @@ export default function Login() {
   return (
     <div className={`min-h-screen ${theme.bg} flex flex-col items-center p-6 relative overflow-hidden font-sans`}>
       <div className="absolute top-[-10%] right-[-10%] w-64 h-64 bg-[#F4B976]/20 rounded-full blur-3xl"></div>
-      
+
       <div className="w-full max-w-md relative z-10 flex flex-col h-full mt-12">
-        <button onClick={() => navigate('/')} className={`${theme.textDark} mb-8 hover:opacity-70 transition-opacity w-fit`}>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className={`${theme.textDark} mb-8 hover:opacity-70 transition-opacity w-fit`}
+          aria-label="Go back"
+        >
           <ArrowLeft size={28} />
         </button>
 
@@ -72,44 +77,58 @@ export default function Login() {
         </div>
 
         <form className="space-y-5" onSubmit={handleSubmit}>
-          
           {error && <div className="text-red-500 text-sm text-center font-bold">{error}</div>}
 
+          {/* Email Input */}
           <div className="relative">
             <div className="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none">
               <Mail className={theme.textLight} size={20} />
             </div>
-            <input 
-              type="email" 
+            <input
+              type="email"
               name="email"
               value={formData.email}
               onChange={handleChange}
-              placeholder="Email address" 
+              placeholder="Email address"
               required
               className={`w-full pl-12 pr-5 py-4 bg-transparent border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} placeholder-[#C0AFA0] transition-colors`}
             />
           </div>
 
+          {/* Password Input with Show/Hide Toggle */}
           <div className="relative">
             <div className="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none">
               <Lock className={theme.textLight} size={20} />
             </div>
-            <input 
-              type="password" 
+            <input
+              type={showPassword ? 'text' : 'password'}
               name="password"
               value={formData.password}
               onChange={handleChange}
-              placeholder="Password" 
+              placeholder="Password"
               required
-              className={`w-full pl-12 pr-5 py-4 bg-transparent border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} placeholder-[#C0AFA0] transition-colors`}
+              className={`w-full pl-12 pr-12 py-4 bg-transparent border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} placeholder-[#C0AFA0] transition-colors`}
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className={`absolute inset-y-0 right-0 pr-5 flex items-center ${theme.textLight} hover:text-[#5C4A3D] transition-colors`}
+            >
+              {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+            </button>
           </div>
 
           <div className="flex justify-end px-2">
-            <a href="#" className={`text-sm font-medium ${theme.textLight} hover:${theme.textDark}`}>Forgot password?</a>
+            <a href="#" className={`text-sm font-medium ${theme.textLight} hover:${theme.textDark}`}>
+              Forgot password?
+            </a>
           </div>
 
-          <button type="submit" className={`w-full py-4 mt-4 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold text-lg transition-all shadow-lg shadow-orange-200/50 active:scale-95`}>
+          <button
+            type="submit"
+            className={`w-full py-4 mt-4 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold text-lg transition-all shadow-lg shadow-orange-200/50 active:scale-95`}
+          >
             Login
           </button>
         </form>

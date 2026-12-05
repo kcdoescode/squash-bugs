@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Lock, User, ArrowLeft, Disc, KeyRound, Building2 } from 'lucide-react';
+import { Mail, Lock, User, ArrowLeft, Disc, KeyRound, Building2, Eye, EyeOff } from 'lucide-react';
+
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -23,6 +24,7 @@ export default function Signup() {
     organizationName: '',
     inviteCode: ''
   });
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
   const handleChange = (e) => {
@@ -134,15 +136,24 @@ export default function Signup() {
             </div>
           )}
 
+          {/* Password Input with Show/Hide Toggle */}
           <div className="relative">
             <div className="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none">
               <Lock className={theme.textLight} size={20} />
             </div>
             <input 
-              type="password" name="password" value={formData.password} onChange={handleChange} required minLength="6"
+              type={showPassword ? 'text' : 'password'} name="password" value={formData.password} onChange={handleChange} required minLength="6"
               placeholder="Password" 
-              className={`w-full pl-12 pr-5 py-4 bg-transparent border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark}`}
+              className={`w-full pl-12 pr-12 py-4 bg-transparent border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark}`}
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className={`absolute inset-y-0 right-0 pr-5 flex items-center ${theme.textLight} hover:text-[#5C4A3D] transition-colors`}
+            >
+              {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+            </button>
           </div>
 
           <button type="submit" className={`w-full py-4 mt-6 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold text-lg transition-all shadow-lg active:scale-95`}>
