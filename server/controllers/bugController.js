@@ -50,6 +50,19 @@ const createBug = async (req, res) => {
   try {
     const { title, description, priority, image, assignedTo } = req.body;
 
+    const hasAssignee =
+      assignedTo !== undefined && assignedTo !== null && assignedTo !== '';
+
+    if (
+      req.user.role !== 'Admin' &&
+      hasAssignee &&
+      assignedTo.toString() !== req.user._id.toString()
+    ) {
+      return res.status(403).json({
+        message: 'Members can only assign bugs to themselves.',
+      });
+    }
+
     const { value: resolvedAssignee, error: assigneeError } = await resolveAssignedUserId(
       assignedTo,
       req.user.organizationId
@@ -105,7 +118,30 @@ const updateBug = async (req, res) => {
     delete updateData.organizationId;
     delete updateData.createdBy;
 
-    if (Object.prototype.hasOwnProperty.call(req.body, 'assignedTo')) {
+    if (req.body.assignedTo !== undefined) {
+      if (req.user.role !== 'Admin') {
+        if (
+          bug.assignedTo &&
+          bug.assignedTo.toString() !== req.user._id.toString()
+        ) {
+          return res.status(403).json({
+            message: 'Only Admins can reassign a bug assigned to another member.',
+          });
+        }
+
+        const nextAssignee = req.body.assignedTo;
+        const isAssigningOther =
+          nextAssignee !== null &&
+          nextAssignee !== '' &&
+          nextAssignee.toString() !== req.user._id.toString();
+
+        if (isAssigningOther) {
+          return res.status(403).json({
+            message: 'Members can only assign bugs to themselves.',
+          });
+        }
+      }
+
       const { value: resolvedAssignee, error: assigneeError } = await resolveAssignedUserId(
         req.body.assignedTo,
         req.user.organizationId

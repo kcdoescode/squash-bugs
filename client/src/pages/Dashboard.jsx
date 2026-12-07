@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
@@ -323,13 +323,25 @@ export default function Dashboard() {
 
   const handleSaveEdit = async () => {
       try {
+        const canModifyAssignee =
+          user.role === 'Admin' ||
+          !selectedBug.assignedTo ||
+          selectedBug.assignedTo._id === user._id;
+
+        const payload = {
+          title: editBugData.title,
+          description: editBugData.description,
+          priority: editBugData.priority,
+        };
+
+        if (canModifyAssignee) {
+          payload.assignedTo = editBugData.assignedTo || null;
+        }
+
         const response = await fetch(`${API_BASE_URL}/api/bugs/${selectedBug._id}`, {
           method: 'PUT',
           headers: getAuthHeaders(),
-          body: JSON.stringify({
-            ...editBugData,
-            assignedTo: editBugData.assignedTo || null,
-          }),
+          body: JSON.stringify(payload),
         });
 
         if (await handleWorkspaceRemovalIfForbidden(response)) return;
@@ -457,13 +469,24 @@ Based on this information, please:
       setTimeout(() => setPromptCopied(false), 2000);
   };
 
-  const closeExpandedBug = () => {
+  const closeExpandedBug = useCallback(() => {
       setSelectedBug(null); 
       setGeneratedPrompt('');
       setAiSolution('');
       setAiTab('solution');
       setIsEditingBug(false);
-  };
+  }, []);
+
+  useEffect(() => {
+      if (!selectedBug) return undefined;
+      const handleKeyDown = (e) => {
+          if (e.key === 'Escape') {
+              closeExpandedBug();
+          }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedBug, closeExpandedBug]);
 
   const openExpandedBug = (bug) => {
       setSelectedBug(bug);
@@ -923,11 +946,15 @@ Based on this information, please:
                   className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} appearance-none cursor-pointer`}
                 >
                   <option value="">Unassigned</option>
-                  {members.map((member) => (
-                    <option key={member._id} value={member._id}>
-                      {member.name}{member._id === user._id ? ' (You)' : ''}
-                    </option>
-                  ))}
+                  {user.role === 'Admin' ? (
+                    members.map((member) => (
+                      <option key={member._id} value={member._id}>
+                        {member.name}{member._id === user._id ? ' (You)' : ''}
+                      </option>
+                    ))
+                  ) : (
+                    <option value={user._id}>Me ({user.name})</option>
+                  )}
                 </select>
               </div>
 
@@ -966,13 +993,28 @@ Based on this information, please:
 
       {/* EXPANDED BUG / AI MODAL */}
       {selectedBug && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-2 md:p-4">
-            <div className="bg-[#FDF8EE] w-full max-w-5xl h-[95vh] md:h-[80vh] flex flex-col md:flex-row rounded-[1.5rem] md:rounded-[2rem] shadow-2xl border-2 border-white overflow-hidden">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-2 md:p-4"
+          onClick={closeExpandedBug}
+        >
+            <div
+              className="bg-[#FDF8EE] relative w-full max-w-5xl h-[95vh] md:h-[80vh] flex flex-col md:flex-row rounded-[1.5rem] md:rounded-[2rem] shadow-2xl border-2 border-white overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+                <button
+                  type="button"
+                  onClick={closeExpandedBug}
+                  aria-label="Close modal"
+                  title="Close"
+                  className="md:hidden absolute top-4 right-4 z-20 p-2 rounded-full bg-white text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-[#FDF8EE] transition-colors shadow-sm border border-[#E5D4C3]"
+                >
+                  <X size={18} />
+                </button>
                 
                 {/* Left Side: Bug Details */}
                 <div className="w-full md:w-1/2 h-1/2 md:h-auto flex-1 p-5 md:p-8 border-b md:border-b-0 md:border-r border-[#E5D4C3] overflow-y-auto flex flex-col relative">
                     
-                    <div className="absolute top-4 right-4 md:top-8 md:right-8 flex gap-2 z-10">
+                    <div className="absolute top-4 right-14 md:top-8 md:right-8 flex gap-2 z-10">
                         {(selectedBug.createdBy?._id === user._id || user.role === 'Admin') && (
                            <button 
                              onClick={() => handleDeleteBug(selectedBug._id)}
@@ -994,7 +1036,7 @@ Based on this information, please:
                         )}
                     </div>
 
-                    <div className="flex justify-between items-start mb-4 md:mb-6 pr-20 md:pr-24 relative">
+                    <div className="flex justify-between items-start mb-4 md:mb-6 pr-36 md:pr-24 relative">
                         {isEditingBug ? (
                             <select 
                                 value={editBugData.priority} onChange={e => setEditBugData({...editBugData, priority: e.target.value})}
@@ -1059,29 +1101,42 @@ Based on this information, please:
                       >
                         Assigned To
                       </label>
-                      <select
-                        id="expanded-bug-assignee"
-                        value={
-                          isEditingBug
-                            ? editBugData.assignedTo
-                            : selectedBug.assignedTo?._id || ''
-                        }
-                        onChange={(e) => {
-                          if (isEditingBug) {
-                            setEditBugData({ ...editBugData, assignedTo: e.target.value });
-                          } else {
-                            handleAssignBug(selectedBug._id, e.target.value);
+                      {user.role === 'Admin' || !selectedBug.assignedTo || selectedBug.assignedTo._id === user._id ? (
+                        <select
+                          id="expanded-bug-assignee"
+                          value={
+                            isEditingBug
+                              ? editBugData.assignedTo
+                              : selectedBug.assignedTo?._id || ''
                           }
-                        }}
-                        className={`px-3 py-1.5 bg-[#FDF8EE] border border-[#E5D4C3] rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-xs font-bold cursor-pointer max-w-[220px]`}
-                      >
-                        <option value="">Unassigned</option>
-                        {members.map((member) => (
-                          <option key={member._id} value={member._id}>
-                            {member.name}{member._id === user._id ? ' (You)' : ''}
-                          </option>
-                        ))}
-                      </select>
+                          onChange={(e) => {
+                            if (isEditingBug) {
+                              setEditBugData({ ...editBugData, assignedTo: e.target.value });
+                            } else {
+                              handleAssignBug(selectedBug._id, e.target.value);
+                            }
+                          }}
+                          className={`px-3 py-1.5 bg-[#FDF8EE] border border-[#E5D4C3] rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-xs font-bold cursor-pointer max-w-[220px]`}
+                        >
+                          <option value="">Unassigned</option>
+                          {user.role === 'Admin' ? (
+                            members.map((member) => (
+                              <option key={member._id} value={member._id}>
+                                {member.name}{member._id === user._id ? ' (You)' : ''}
+                              </option>
+                            ))
+                          ) : (
+                            <option value={user._id}>Me ({user.name})</option>
+                          )}
+                        </select>
+                      ) : (
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDF8EE] border border-[#E5D4C3] text-[#5C4A3D] text-xs font-bold">
+                          <span className="w-5 h-5 rounded-full bg-[#F4B976] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+                            {getInitials(selectedBug.assignedTo.name)}
+                          </span>
+                          <span>{selectedBug.assignedTo.name}</span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="mb-4 md:mb-6 flex-grow">
@@ -1187,7 +1242,7 @@ Based on this information, please:
                 {/* Right Side: AI Assistant Tabs */}
                 <div className="w-full md:w-1/2 h-1/2 md:h-auto flex-1 flex flex-col bg-white/50 overflow-hidden border-t md:border-t-0 border-[#E5D4C3]">
                     
-                    <div className="flex border-b border-[#E5D4C3] bg-white">
+                    <div className="flex items-center border-b border-[#E5D4C3] bg-white shrink-0">
                         <button 
                             onClick={() => setAiTab('solution')}
                             className={`flex-1 py-3 md:py-4 text-[10px] md:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 md:gap-2 transition-colors ${aiTab === 'solution' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
@@ -1200,6 +1255,17 @@ Based on this information, please:
                         >
                             <Copy size={16} className="md:w-[18px] md:h-[18px]" /> Prompt
                         </button>
+                        <div className="hidden md:flex items-center pr-3 pl-1">
+                          <button
+                            type="button"
+                            onClick={closeExpandedBug}
+                            aria-label="Close modal"
+                            title="Close"
+                            className="p-2 rounded-full text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-[#FDF8EE] transition-colors"
+                          >
+                            <X size={18} />
+                          </button>
+                        </div>
                     </div>
 
                     <div className="p-5 md:p-8 overflow-y-auto flex-grow">
