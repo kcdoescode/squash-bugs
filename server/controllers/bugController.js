@@ -1,13 +1,45 @@
+const mongoose = require('mongoose');
 const Bug = require('../models/Bug');
+const User = require('../models/User');
 const { analyzeBugAndGenerateTags, suggestBugFix } = require('../utils/aiService');
 const cloudinary = require('../config/cloudinary');
 
+const populateBugDetails = (query) =>
+  query
+    .populate('createdBy', 'name email')
+    .populate('assignedTo', 'name email')
+    .populate('comments.createdBy', 'name email');
+
+const resolveAssignedUserId = async (assignedTo, organizationId) => {
+  if (assignedTo === '' || assignedTo === null) {
+    return { value: null };
+  }
+
+  if (assignedTo === undefined) {
+    return { value: undefined };
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(assignedTo)) {
+    return { error: 'Invalid assignee user ID' };
+  }
+
+  const assignee = await User.findOne({
+    _id: assignedTo,
+    organizationId,
+  }).select('_id');
+
+  if (!assignee) {
+    return { error: 'Assigned user does not belong to this workspace' };
+  }
+
+  return { value: assignee._id };
+};
+
 const getBugs = async (req, res) => {
   try {
-    const bugs = await Bug.find({ organizationId: req.user.organizationId })
-      .populate('createdBy', 'name email')
-      .populate('comments.createdBy', 'name email')
-      .sort({ createdAt: -1 });
+    const bugs = await populateBugDetails(
+      Bug.find({ organizationId: req.user.organizationId })
+    ).sort({ createdAt: -1 });
     res.json(bugs);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -16,7 +48,15 @@ const getBugs = async (req, res) => {
 
 const createBug = async (req, res) => {
   try {
-    const { title, description, priority, image } = req.body;
+    const { title, description, priority, image, assignedTo } = req.body;
+
+    const { value: resolvedAssignee, error: assigneeError } = await resolveAssignedUserId(
+      assignedTo,
+      req.user.organizationId
+    );
+    if (assigneeError) {
+      return res.status(400).json({ message: assigneeError });
+    }
 
     // 1. Generate Tags using AI
     const tags = await analyzeBugAndGenerateTags(title, description);
@@ -38,12 +78,11 @@ const createBug = async (req, res) => {
       imageUrl, // Saving the Cloudinary web link!
       tags, 
       organizationId: req.user.organizationId,
-      createdBy: req.user._id
+      createdBy: req.user._id,
+      assignedTo: resolvedAssignee ?? null
     });
 
-    const populatedBug = await Bug.findById(bug._id)
-      .populate('createdBy', 'name email')
-      .populate('comments.createdBy', 'name email');
+    const populatedBug = await populateBugDetails(Bug.findById(bug._id));
     res.status(201).json(populatedBug);
 
   } catch (error) {
@@ -62,13 +101,28 @@ const updateBug = async (req, res) => {
         return res.status(403).json({ message: 'Unauthorized across organizations' });
     }
 
-    const updatedBug = await Bug.findByIdAndUpdate(
-      id, 
-      req.body, 
-      { new: true } 
-    )
-    .populate('createdBy', 'name email')
-    .populate('comments.createdBy', 'name email');
+    const updateData = { ...req.body };
+    delete updateData.organizationId;
+    delete updateData.createdBy;
+
+    if (Object.prototype.hasOwnProperty.call(req.body, 'assignedTo')) {
+      const { value: resolvedAssignee, error: assigneeError } = await resolveAssignedUserId(
+        req.body.assignedTo,
+        req.user.organizationId
+      );
+      if (assigneeError) {
+        return res.status(400).json({ message: assigneeError });
+      }
+      updateData.assignedTo = resolvedAssignee;
+    }
+
+    const updatedBug = await populateBugDetails(
+      Bug.findByIdAndUpdate(
+        id, 
+        updateData, 
+        { new: true } 
+      )
+    );
 
     res.json(updatedBug);
   } catch (error) {
@@ -129,9 +183,7 @@ const addComment = async (req, res) => {
     await bug.save();
 
     // Send back the bug with the updated comments and user names
-    const updatedBug = await Bug.findById(id)
-      .populate('createdBy', 'name email')
-      .populate('comments.createdBy', 'name email');
+    const updatedBug = await populateBugDetails(Bug.findById(id));
       
     res.json(updatedBug);
   } catch (error) {

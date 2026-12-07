@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
+import TeamModal from '../components/TeamModal';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -12,6 +13,37 @@ const theme = {
   cardBg: "bg-white/60",
   inputBorder: "border-[#E5D4C3]",
 };
+
+const PRIORITY_RANK = {
+  Critical: 4,
+  High: 3,
+  Medium: 2,
+  Low: 1,
+};
+
+const getInitials = (name) => {
+  if (!name) return '?';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
+
+const isWorkspaceRemovalError = (status, data) =>
+  status === 403 &&
+  typeof data?.message === 'string' &&
+  data.message.toLowerCase().includes('no longer a member');
+
+const BugAssigneePill = ({ assignee }) => (
+  <span
+    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDF8EE] border border-[#E5D4C3] text-[#5C4A3D] text-[10px] font-bold max-w-[130px]"
+    title={`Assigned to ${assignee.name}`}
+  >
+    <span className="w-4 h-4 rounded-full bg-[#F4B976] text-white flex items-center justify-center text-[9px] font-bold shrink-0">
+      {getInitials(assignee.name)}
+    </span>
+    <span className="truncate">{assignee.name}</span>
+  </span>
+);
 
 const formatAIResponse = (text) => {
     if (!text) return "";
@@ -46,8 +78,12 @@ export default function Dashboard() {
   
   const [selectedBug, setSelectedBug] = useState(null);
   const [isEditingBug, setIsEditingBug] = useState(false);
-  const [editBugData, setEditBugData] = useState({ title: '', description: '', priority: '' });
+  const [editBugData, setEditBugData] = useState({ title: '', description: '', priority: '', assignedTo: '' });
   const [bugIdCopied, setBugIdCopied] = useState(false);
+
+  const [members, setMembers] = useState([]);
+  const [workspaceInfo, setWorkspaceInfo] = useState(null);
+  const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
   
   // NEW: Comment States
   const [newComment, setNewComment] = useState('');
@@ -59,13 +95,32 @@ export default function Dashboard() {
   const [aiSolution, setAiSolution] = useState('');
   const [isAiLoading, setIsAiLoading] = useState(false);
   
-  const [newBug, setNewBug] = useState({ title: '', description: '', priority: 'Medium' });
+  const [newBug, setNewBug] = useState({ title: '', description: '', priority: 'Medium', assignedTo: '' });
   const [imagePreview, setImagePreview] = useState(null); 
   const [isUploading, setIsUploading] = useState(false); 
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState('');
+  const [selectedPriority, setSelectedPriority] = useState('');
+  const [assignedToMe, setAssignedToMe] = useState(false);
+  const [sortBy, setSortBy] = useState('newest');
   const [draggingBugId, setDraggingBugId] = useState(null);
+
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    navigate('/login');
+  };
+
+  const handleWorkspaceRemovalIfForbidden = async (response) => {
+    if (response.status !== 403) return false;
+    const data = await response.clone().json().catch(() => ({}));
+    if (isWorkspaceRemovalError(response.status, data)) {
+      handleLogout();
+      return true;
+    }
+    return false;
+  };
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -77,6 +132,7 @@ export default function Dashboard() {
       const parsedUser = JSON.parse(userData);
       setUser(parsedUser);
       fetchBugs(); 
+      fetchMembers();
     }
   }, [navigate]);
 
@@ -86,9 +142,11 @@ export default function Dashboard() {
       const response = await fetch(`${API_BASE_URL}/api/bugs`, {
         headers: getAuthHeaders()
       });
+      if (await handleWorkspaceRemovalIfForbidden(response)) return;
       if (response.ok) {
         const data = await response.json();
         setBugs(data);
+        setSelectedBug((prev) => (prev ? data.find((b) => b._id === prev._id) || prev : prev));
       }
     } catch (error) {
       console.error("Failed to fetch bugs", error);
@@ -97,10 +155,37 @@ export default function Dashboard() {
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    navigate('/login');
+  const fetchMembers = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/org/members`, {
+        headers: getAuthHeaders()
+      });
+      if (await handleWorkspaceRemovalIfForbidden(response)) return;
+      if (response.ok) {
+        const data = await response.json();
+        setMembers(data.members || []);
+        setWorkspaceInfo(data.workspace || null);
+        if (data.workspace?.inviteCode) {
+          handleInviteCodeUpdated(data.workspace.inviteCode);
+        }
+      }
+    } catch (error) {
+      console.error("Failed to fetch members", error);
+    }
+  };
+
+  const handleInviteCodeUpdated = (newCode) => {
+    setUser((prev) => {
+      if (!prev || prev.inviteCode === newCode) return prev;
+      const updatedUser = { ...prev, inviteCode: newCode };
+      localStorage.setItem('user', JSON.stringify(updatedUser));
+      return updatedUser;
+    });
+    setWorkspaceInfo((prev) => (prev ? { ...prev, inviteCode: newCode } : prev));
+  };
+
+  const handleMemberRemoved = async () => {
+    await Promise.all([fetchMembers(), fetchBugs()]);
   };
 
   const copyInviteCode = () => {
@@ -137,15 +222,18 @@ export default function Dashboard() {
         headers: getAuthHeaders(),
         body: JSON.stringify({
             ...newBug,
+            assignedTo: newBug.assignedTo || null,
             image: imagePreview 
         }),
       });
 
+      if (await handleWorkspaceRemovalIfForbidden(response)) return;
+
       if (response.ok) {
         const createdBug = await response.json();
-        setBugs([createdBug, ...bugs]);
+        setBugs((prev) => [createdBug, ...prev]);
         setIsNewBugModalOpen(false);
-        setNewBug({ title: '', description: '', priority: 'Medium' });
+        setNewBug({ title: '', description: '', priority: 'Medium', assignedTo: '' });
         setImagePreview(null); 
       }
     } catch (error) {
@@ -159,7 +247,7 @@ export default function Dashboard() {
     if (e) e.stopPropagation(); 
     
     const originalBugs = [...bugs];
-    setBugs(bugs.map(bug => bug._id === bugId ? { ...bug, status: newStatus } : bug));
+    setBugs((prev) => prev.map(bug => bug._id === bugId ? { ...bug, status: newStatus } : bug));
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/bugs/${bugId}`, {
@@ -168,9 +256,11 @@ export default function Dashboard() {
         body: JSON.stringify({ status: newStatus }),
       });
 
+      if (await handleWorkspaceRemovalIfForbidden(response)) return;
+
       if (response.ok) {
         const updated = await response.json();
-        setBugs(bugs.map(bug => bug._id === bugId ? updated : bug));
+        setBugs((prev) => prev.map(bug => bug._id === bugId ? updated : bug));
         if (selectedBug && selectedBug._id === bugId) setSelectedBug(updated);
       } else {
         setBugs(originalBugs); 
@@ -181,17 +271,72 @@ export default function Dashboard() {
     }
   };
 
+  const handleAssignBug = async (bugId, assignedToId) => {
+    const originalBugs = [...bugs];
+    const nextAssignee = members.find((member) => member._id === assignedToId) || null;
+
+    setBugs((prev) =>
+      prev.map((bug) => (bug._id === bugId ? { ...bug, assignedTo: nextAssignee } : bug))
+    );
+    setSelectedBug((prev) =>
+      prev && prev._id === bugId ? { ...prev, assignedTo: nextAssignee } : prev
+    );
+    setEditBugData((prev) => ({ ...prev, assignedTo: assignedToId }));
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/bugs/${bugId}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ assignedTo: assignedToId || null }),
+      });
+
+      if (await handleWorkspaceRemovalIfForbidden(response)) return;
+
+      if (response.ok) {
+        const updated = await response.json();
+        setBugs((prev) => prev.map((bug) => (bug._id === bugId ? updated : bug)));
+        setSelectedBug((prev) => (prev && prev._id === bugId ? updated : prev));
+      } else {
+        setBugs(originalBugs);
+        const reverted = originalBugs.find((bug) => bug._id === bugId);
+        if (reverted) {
+          setSelectedBug((prev) => (prev && prev._id === bugId ? reverted : prev));
+          setEditBugData((prev) => ({
+            ...prev,
+            assignedTo: reverted.assignedTo?._id || '',
+          }));
+        }
+      }
+    } catch (error) {
+      console.error("Error assigning bug", error);
+      setBugs(originalBugs);
+      const reverted = originalBugs.find((bug) => bug._id === bugId);
+      if (reverted) {
+        setSelectedBug((prev) => (prev && prev._id === bugId ? reverted : prev));
+        setEditBugData((prev) => ({
+          ...prev,
+          assignedTo: reverted.assignedTo?._id || '',
+        }));
+      }
+    }
+  };
+
   const handleSaveEdit = async () => {
       try {
         const response = await fetch(`${API_BASE_URL}/api/bugs/${selectedBug._id}`, {
           method: 'PUT',
           headers: getAuthHeaders(),
-          body: JSON.stringify(editBugData),
+          body: JSON.stringify({
+            ...editBugData,
+            assignedTo: editBugData.assignedTo || null,
+          }),
         });
+
+        if (await handleWorkspaceRemovalIfForbidden(response)) return;
 
         if (response.ok) {
           const updated = await response.json();
-          setBugs(bugs.map(b => b._id === selectedBug._id ? updated : b));
+          setBugs((prev) => prev.map(b => b._id === selectedBug._id ? updated : b));
           setSelectedBug(updated);
           setIsEditingBug(false);
         }
@@ -204,7 +349,7 @@ export default function Dashboard() {
       if (!window.confirm("Are you sure you want to delete this bug permanently?")) return;
 
       const originalBugs = [...bugs];
-      setBugs(bugs.filter(b => b._id !== bugId));
+      setBugs((prev) => prev.filter(b => b._id !== bugId));
       closeExpandedBug();
 
       try {
@@ -212,6 +357,8 @@ export default function Dashboard() {
               method: 'DELETE',
               headers: getAuthHeaders()
           });
+
+          if (await handleWorkspaceRemovalIfForbidden(response)) return;
 
           if (!response.ok) {
               setBugs(originalBugs); 
@@ -237,10 +384,12 @@ export default function Dashboard() {
               headers: getAuthHeaders(),
               body: JSON.stringify({ text: newComment })
           });
+
+          if (await handleWorkspaceRemovalIfForbidden(response)) return;
           
           if (response.ok) {
               const updatedBug = await response.json();
-              setBugs(bugs.map(b => b._id === updatedBug._id ? updatedBug : b));
+              setBugs((prev) => prev.map(b => b._id === updatedBug._id ? updatedBug : b));
               setSelectedBug(updatedBug);
               setNewComment('');
           } else {
@@ -268,6 +417,8 @@ export default function Dashboard() {
                   description: selectedBug.description
               })
           });
+
+          if (await handleWorkspaceRemovalIfForbidden(response)) return;
           
           if (response.ok) {
               const data = await response.json();
@@ -316,7 +467,12 @@ Based on this information, please:
 
   const openExpandedBug = (bug) => {
       setSelectedBug(bug);
-      setEditBugData({ title: bug.title, description: bug.description, priority: bug.priority });
+      setEditBugData({
+        title: bug.title,
+        description: bug.description,
+        priority: bug.priority,
+        assignedTo: bug.assignedTo?._id || '',
+      });
   };
 
   const handleTextareaInput = (e) => {
@@ -328,15 +484,43 @@ Based on this information, please:
 
   const allTags = Array.from(new Set(bugs.flatMap(bug => bug.tags || []))).sort();
 
-  const filteredBugs = bugs.filter(bug => {
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    selectedTag !== '' ||
+    selectedPriority !== '' ||
+    assignedToMe;
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSelectedTag('');
+    setSelectedPriority('');
+    setAssignedToMe(false);
+  };
+
+  const filteredBugs = bugs
+    .filter(bug => {
+      const query = searchQuery.toLowerCase();
       const matchesSearch = 
-        bug.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-        bug.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        bug.title.toLowerCase().includes(query) || 
+        bug.description.toLowerCase().includes(query) ||
         bug._id.includes(searchQuery.trim()); 
         
       const matchesTag = selectedTag === '' || (bug.tags && bug.tags.includes(selectedTag));
-      return matchesSearch && matchesTag;
-  });
+      const matchesPriority = selectedPriority === '' || bug.priority === selectedPriority;
+      const matchesAssignee = !assignedToMe || bug.assignedTo?._id === user._id;
+      return matchesSearch && matchesTag && matchesPriority && matchesAssignee;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.createdAt) - new Date(b.createdAt);
+      }
+      if (sortBy === 'priority') {
+        const rankDiff = (PRIORITY_RANK[b.priority] || 0) - (PRIORITY_RANK[a.priority] || 0);
+        if (rankDiff !== 0) return rankDiff;
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      }
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
 
   const todoBugs = filteredBugs.filter(b => b.status === 'To Do');
   const inProgressBugs = filteredBugs.filter(b => b.status === 'In Progress');
@@ -381,7 +565,15 @@ Based on this information, please:
                </button>
             </div>
           )}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 md:gap-4">
+            <button
+              type="button"
+              onClick={() => setIsTeamModalOpen(true)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-full bg-white border-2 border-[#E5D4C3] ${theme.textDark} hover:border-[#F4B976] transition-colors font-bold text-sm shadow-sm`}
+            >
+              <Users size={16} className="text-[#F4B976]" />
+              <span>Team ({members.length})</span>
+            </button>
             <span className={`font-medium ${theme.textDark} hidden md:inline`}>Hi, {user.name}</span>
             <button 
               onClick={handleLogout}
@@ -394,9 +586,9 @@ Based on this information, please:
         </div>
       </nav>
 
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-        <div className="flex-1 flex flex-col sm:flex-row gap-4 w-full md:w-auto">
-           <div className="relative flex-1 max-w-md">
+      <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center mb-6 gap-3">
+        <div className="flex-1 flex flex-wrap items-center gap-3 w-full">
+           <div className="relative flex-1 min-w-[220px] sm:max-w-xs">
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                 <Search className={theme.textLight} size={18} />
               </div>
@@ -408,14 +600,15 @@ Based on this information, please:
                 className={`w-full pl-11 pr-4 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm transition-colors`}
               />
            </div>
-           <div className="relative min-w-[160px] w-full sm:w-auto">
+           <div className="relative min-w-[145px] flex-1 sm:flex-none">
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <Filter className={theme.textLight} size={18} />
+                <Filter className={theme.textLight} size={16} />
               </div>
               <select
                 value={selectedTag}
                 onChange={(e) => setSelectedTag(e.target.value)}
-                className={`w-full pl-11 pr-8 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm appearance-none transition-colors cursor-pointer`}
+                aria-label="Filter by tag"
+                className={`w-full pl-10 pr-8 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm appearance-none transition-colors cursor-pointer`}
               >
                 <option value="">All Tags</option>
                 {allTags.map(tag => (
@@ -423,11 +616,66 @@ Based on this information, please:
                 ))}
               </select>
            </div>
+           <div className="relative min-w-[150px] flex-1 sm:flex-none">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                <Filter className={theme.textLight} size={16} />
+              </div>
+              <select
+                value={selectedPriority}
+                onChange={(e) => setSelectedPriority(e.target.value)}
+                aria-label="Filter by priority"
+                className={`w-full pl-10 pr-8 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm appearance-none transition-colors cursor-pointer`}
+              >
+                <option value="">All Priorities</option>
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+           </div>
+           <div className="relative min-w-[160px] flex-1 sm:flex-none">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                <ArrowUpDown className={theme.textLight} size={16} />
+              </div>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                aria-label="Sort bugs"
+                className={`w-full pl-10 pr-8 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm appearance-none transition-colors cursor-pointer`}
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="priority">Highest Priority</option>
+              </select>
+           </div>
+           <button
+             type="button"
+             onClick={() => setAssignedToMe((prev) => !prev)}
+             aria-pressed={assignedToMe}
+             className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border-2 text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+               assignedToMe
+                 ? 'bg-[#F4B976] text-white border-[#F4B976] shadow-sm'
+                 : `bg-white ${theme.textDark} ${theme.inputBorder} hover:border-[#F4B976]`
+             }`}
+           >
+             <UserCheck size={16} />
+             <span>Assigned to Me</span>
+           </button>
+           {hasActiveFilters && (
+             <button
+               type="button"
+               onClick={clearFilters}
+               className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full bg-white/80 border-2 ${theme.inputBorder} ${theme.textLight} hover:text-[#5C4A3D] hover:bg-white text-xs font-bold transition-colors whitespace-nowrap`}
+             >
+               <X size={14} />
+               <span>Clear Filters</span>
+             </button>
+           )}
         </div>
 
         <button 
           onClick={() => setIsNewBugModalOpen(true)}
-          className={`flex items-center justify-center w-full md:w-auto gap-2 px-6 py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 whitespace-nowrap`}
+          className={`flex items-center justify-center w-full lg:w-auto gap-2 px-6 py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 whitespace-nowrap`}
         >
           <Plus size={20} />
           New Bug
@@ -480,14 +728,19 @@ Based on this information, please:
                         ))}
                      </div>
                   )}
-                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
-                      {bug.createdBy && (
-                          <div className="flex items-center gap-1.5 text-[#A88B6E]">
-                              <UserIcon size={12} />
-                              <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                          </div>
-                      )}
-                      {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-100">
+                      <div className="flex items-center gap-2 min-w-0">
+                          {bug.createdBy && (
+                              <div className="flex items-center gap-1.5 text-[#A88B6E] min-w-0">
+                                  <UserIcon size={12} className="shrink-0" />
+                                  <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
+                              </div>
+                          )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                          {bug.assignedTo && <BugAssigneePill assignee={bug.assignedTo} />}
+                          {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                      </div>
                   </div>
               </div>
             </div>
@@ -538,14 +791,19 @@ Based on this information, please:
                         ))}
                      </div>
                   )}
-                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
-                      {bug.createdBy && (
-                          <div className="flex items-center gap-1.5 text-[#A88B6E]">
-                              <UserIcon size={12} />
-                              <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                          </div>
-                      )}
-                      {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-100">
+                      <div className="flex items-center gap-2 min-w-0">
+                          {bug.createdBy && (
+                              <div className="flex items-center gap-1.5 text-[#A88B6E] min-w-0">
+                                  <UserIcon size={12} className="shrink-0" />
+                                  <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
+                              </div>
+                          )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                          {bug.assignedTo && <BugAssigneePill assignee={bug.assignedTo} />}
+                          {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                      </div>
                   </div>
               </div>
            </div>
@@ -597,14 +855,19 @@ Based on this information, please:
                         ))}
                      </div>
                   )}
-                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-200 opacity-60">
-                      {bug.createdBy && (
-                          <div className="flex items-center gap-1.5 text-gray-500">
-                              <UserIcon size={12} />
-                              <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                          </div>
-                      )}
-                      {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-200 opacity-60">
+                      <div className="flex items-center gap-2 min-w-0">
+                          {bug.createdBy && (
+                              <div className="flex items-center gap-1.5 text-gray-500 min-w-0">
+                                  <UserIcon size={12} className="shrink-0" />
+                                  <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
+                              </div>
+                          )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                          {bug.assignedTo && <BugAssigneePill assignee={bug.assignedTo} />}
+                          {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
+                      </div>
                   </div>
               </div>
            </div>
@@ -649,6 +912,22 @@ Based on this information, please:
                   <option value="Medium">Medium</option>
                   <option value="High">High</option>
                   <option value="Critical">Critical</option>
+                </select>
+              </div>
+
+              <div>
+                <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Assign To</label>
+                <select
+                  value={newBug.assignedTo}
+                  onChange={(e) => setNewBug({ ...newBug, assignedTo: e.target.value })}
+                  className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} appearance-none cursor-pointer`}
+                >
+                  <option value="">Unassigned</option>
+                  {members.map((member) => (
+                    <option key={member._id} value={member._id}>
+                      {member.name}{member._id === user._id ? ' (You)' : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -771,6 +1050,38 @@ Based on this information, please:
                              </div>
                           )}
                           <span className="text-[10px] md:text-xs font-bold text-gray-400 flex items-center gap-1"><Clock size={12} /> {timeAgo(selectedBug.createdAt)}</span>
+                    </div>
+
+                    <div className="mb-4 flex items-center justify-between gap-3 bg-white/80 px-3.5 py-2 rounded-2xl border border-[#E5D4C3]">
+                      <label
+                        htmlFor="expanded-bug-assignee"
+                        className={`text-[10px] md:text-xs font-bold uppercase tracking-wider ${theme.textLight} shrink-0`}
+                      >
+                        Assigned To
+                      </label>
+                      <select
+                        id="expanded-bug-assignee"
+                        value={
+                          isEditingBug
+                            ? editBugData.assignedTo
+                            : selectedBug.assignedTo?._id || ''
+                        }
+                        onChange={(e) => {
+                          if (isEditingBug) {
+                            setEditBugData({ ...editBugData, assignedTo: e.target.value });
+                          } else {
+                            handleAssignBug(selectedBug._id, e.target.value);
+                          }
+                        }}
+                        className={`px-3 py-1.5 bg-[#FDF8EE] border border-[#E5D4C3] rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-xs font-bold cursor-pointer max-w-[220px]`}
+                      >
+                        <option value="">Unassigned</option>
+                        {members.map((member) => (
+                          <option key={member._id} value={member._id}>
+                            {member.name}{member._id === user._id ? ' (You)' : ''}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="mb-4 md:mb-6 flex-grow">
@@ -980,6 +1291,17 @@ Based on this information, please:
             </div>
         </div>
       )}
+
+      <TeamModal
+        isOpen={isTeamModalOpen}
+        onClose={() => setIsTeamModalOpen(false)}
+        workspace={workspaceInfo}
+        members={members}
+        currentUser={user}
+        onInviteCodeUpdated={handleInviteCodeUpdated}
+        onMemberRemoved={handleMemberRemoved}
+        onWorkspaceAccessRevoked={handleLogout}
+      />
     </div>
   );
 }

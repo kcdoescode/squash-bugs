@@ -4,6 +4,7 @@ const cors = require('cors');
 const connectDB = require('./config/db'); 
 const authRoutes = require('./routes/authRoutes');
 const bugRoutes = require('./routes/bugRoutes');
+const orgRoutes = require('./routes/orgRoutes');
 
 // Load environment variables
 dotenv.config();
@@ -50,6 +51,7 @@ app.use(express.json({ limit: '50mb' }));
 
 app.use('/api/auth', authRoutes); 
 app.use('/api/bugs', bugRoutes);
+app.use('/api/org', orgRoutes);
 
 // A simple test route
 app.get('/', (req, res) => {

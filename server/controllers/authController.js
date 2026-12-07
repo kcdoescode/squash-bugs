@@ -89,13 +89,19 @@ const login = async (req, res) => {
         const user = await User.findOne({ email }).populate('organizationId');
         
         if (user && (await bcrypt.compare(password, user.password))) {
+             if (!user.organizationId) {
+                return res.status(403).json({
+                    message: 'Your account is no longer assigned to a workspace. Please contact your admin or sign up again.'
+                });
+             }
+
              res.json({
                 _id: user.id,
                 name: user.name,
                 email: user.email,
-                organizationId: user.organizationId ? user.organizationId._id : null,
-                organizationName: user.organizationId ? user.organizationId.name : null,
-                inviteCode: user.organizationId ? user.organizationId.inviteCode : null,
+                organizationId: user.organizationId._id,
+                organizationName: user.organizationId.name,
+                inviteCode: user.organizationId.inviteCode,
                 role: user.role,
                 token: generateToken(user._id)
             });
