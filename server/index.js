@@ -13,17 +13,54 @@ connectDB(); // 2. Call the connection function
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-app.use(express.json({ limit: '50mb' }));
-app.use(cors()); 
 
-// Middleware to parse incoming JSON data
-app.use(express.json());
+const defaultAllowedOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+
+const envAllowedOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const allowedOrigins = Array.from(
+  new Set([...defaultAllowedOrigins, ...envAllowedOrigins])
+);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) {
+      return callback(null, true);
+    }
+
+    const normalizedOrigin = origin.replace(/\/+$/, '');
+    if (allowedOrigins.includes(normalizedOrigin)) {
+      return callback(null, true);
+    }
+
+    return callback(new Error('Not allowed by CORS'));
+  },
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+app.use(cors(corsOptions));
+app.use(express.json({ limit: '50mb' }));
+
 app.use('/api/auth', authRoutes); 
 app.use('/api/bugs', bugRoutes);
 
 // A simple test route
 app.get('/', (req, res) => {
     res.send('Hello from Squash Bugs API!');
+});
+
+app.use((err, req, res, next) => {
+  if (err.message === 'Not allowed by CORS') {
+    return res.status(403).json({ message: 'Not allowed by CORS' });
+  }
+  return next(err);
 });
 
 // Start the server

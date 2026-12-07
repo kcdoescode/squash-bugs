@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon } from 'lucide-react';
+import { API_BASE_URL, getAuthHeaders } from '../config/api';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -66,11 +67,6 @@ export default function Dashboard() {
   const [selectedTag, setSelectedTag] = useState('');
   const [draggingBugId, setDraggingBugId] = useState(null);
 
-  const getAuthHeaders = () => ({
-    'Content-Type': 'application/json',
-    'Authorization': `Bearer ${localStorage.getItem('token')}`
-  });
-
   useEffect(() => {
     const token = localStorage.getItem('token');
     const userData = localStorage.getItem('user');
@@ -87,7 +83,7 @@ export default function Dashboard() {
   const fetchBugs = async () => {
     try {
       setIsFetching(true);
-      const response = await fetch(`http://localhost:5000/api/bugs`, {
+      const response = await fetch(`${API_BASE_URL}/api/bugs`, {
         headers: getAuthHeaders()
       });
       if (response.ok) {
@@ -136,7 +132,7 @@ export default function Dashboard() {
     e.preventDefault();
     setIsUploading(true);
     try {
-      const response = await fetch('http://localhost:5000/api/bugs', {
+      const response = await fetch(`${API_BASE_URL}/api/bugs`, {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({
@@ -166,7 +162,7 @@ export default function Dashboard() {
     setBugs(bugs.map(bug => bug._id === bugId ? { ...bug, status: newStatus } : bug));
 
     try {
-      const response = await fetch(`http://localhost:5000/api/bugs/${bugId}`, {
+      const response = await fetch(`${API_BASE_URL}/api/bugs/${bugId}`, {
         method: 'PUT',
         headers: getAuthHeaders(),
         body: JSON.stringify({ status: newStatus }),
@@ -187,7 +183,7 @@ export default function Dashboard() {
 
   const handleSaveEdit = async () => {
       try {
-        const response = await fetch(`http://localhost:5000/api/bugs/${selectedBug._id}`, {
+        const response = await fetch(`${API_BASE_URL}/api/bugs/${selectedBug._id}`, {
           method: 'PUT',
           headers: getAuthHeaders(),
           body: JSON.stringify(editBugData),
@@ -212,7 +208,7 @@ export default function Dashboard() {
       closeExpandedBug();
 
       try {
-          const response = await fetch(`http://localhost:5000/api/bugs/${bugId}`, {
+          const response = await fetch(`${API_BASE_URL}/api/bugs/${bugId}`, {
               method: 'DELETE',
               headers: getAuthHeaders()
           });
@@ -236,7 +232,7 @@ export default function Dashboard() {
       setIsSubmittingComment(true);
       
       try {
-          const response = await fetch(`http://localhost:5000/api/bugs/${selectedBug._id}/comments`, {
+          const response = await fetch(`${API_BASE_URL}/api/bugs/${selectedBug._id}/comments`, {
               method: 'POST',
               headers: getAuthHeaders(),
               body: JSON.stringify({ text: newComment })
@@ -264,7 +260,7 @@ export default function Dashboard() {
       setIsAiLoading(true);
       
       try {
-          const response = await fetch('http://localhost:5000/api/bugs/analyze', {
+          const response = await fetch(`${API_BASE_URL}/api/bugs/analyze`, {
               method: 'POST',
               headers: getAuthHeaders(),
               body: JSON.stringify({

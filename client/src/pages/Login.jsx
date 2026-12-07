@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { Mail, Lock, ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { API_BASE_URL } from '../config/api';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -33,7 +34,7 @@ export default function Login() {
     setError('');
 
     try {
-      const response = await fetch('http://localhost:5000/api/auth/login', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -119,12 +120,6 @@ export default function Login() {
             </button>
           </div>
 
-          <div className="flex justify-end px-2">
-            <a href="#" className={`text-sm font-medium ${theme.textLight} hover:${theme.textDark}`}>
-              Forgot password?
-            </a>
-          </div>
-
           <button
             type="submit"
             className={`w-full py-4 mt-4 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold text-lg transition-all shadow-lg shadow-orange-200/50 active:scale-95`}
@@ -132,6 +127,16 @@ export default function Login() {
             Login
           </button>
         </form>
+
+        <p className={`mt-6 text-center text-sm ${theme.textLight}`}>
+          Don&apos;t have an account?{' '}
+          <Link
+            to="/signup"
+            className="font-bold text-[#5C4A3D] hover:text-[#F4B976] underline decoration-[#F4B976] decoration-2 underline-offset-4 transition-colors"
+          >
+            Sign Up
+          </Link>
+        </p>
       </div>
     </div>
   );

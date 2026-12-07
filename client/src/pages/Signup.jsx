@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { Mail, Lock, User, ArrowLeft, Disc, KeyRound, Building2, Eye, EyeOff } from 'lucide-react';
+import { API_BASE_URL } from '../config/api';
 
 
 const theme = {
@@ -36,7 +37,7 @@ export default function Signup() {
     setError('');
 
     try {
-      const response = await fetch('http://localhost:5000/api/auth/signup', {
+      const response = await fetch(`${API_BASE_URL}/api/auth/signup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...formData, mode }), // Send the mode to the backend
@@ -160,6 +161,16 @@ export default function Signup() {
             {mode === 'create' ? 'Create Workspace' : 'Join Team'}
           </button>
         </form>
+
+        <p className={`mt-6 pb-4 text-center text-sm ${theme.textLight}`}>
+          Already have an account?{' '}
+          <Link
+            to="/login"
+            className="font-bold text-[#5C4A3D] hover:text-[#F4B976] underline decoration-[#F4B976] decoration-2 underline-offset-4 transition-colors"
+          >
+            Login
+          </Link>
+        </p>
       </div>
     </div>
   );
