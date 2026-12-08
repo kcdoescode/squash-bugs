@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Mail, Lock, ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 
 const theme = {
@@ -22,6 +22,7 @@ export default function Login() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   // 2. Handle typing in form inputs
   const handleChange = (e) => {
@@ -31,7 +32,9 @@ export default function Login() {
   // 3. Submit credentials to the backend
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
+    setIsLoading(true);
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
@@ -55,6 +58,8 @@ export default function Login() {
       }
     } catch (err) {
       setError('Failed to connect to the server.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -122,9 +127,17 @@ export default function Login() {
 
           <button
             type="submit"
-            className={`w-full py-4 mt-4 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold text-lg transition-all shadow-lg shadow-orange-200/50 active:scale-95`}
+            disabled={isLoading}
+            className={`w-full py-4 mt-4 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold text-lg transition-all shadow-lg shadow-orange-200/50 active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
           >
-            Login
+            {isLoading ? (
+              <>
+                <Loader2 size={20} className="animate-spin" />
+                <span>Logging in...</span>
+              </>
+            ) : (
+              'Login'
+            )}
           </button>
         </form>
 

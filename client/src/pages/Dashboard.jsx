@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck, AlertTriangle } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck, AlertTriangle, Loader2 } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
 import TeamModal from '../components/TeamModal';
+import ToastContainer from '../components/ToastContainer';
+import ConfirmModal from '../components/ConfirmModal';
+import SquashConfetti from '../components/SquashConfetti';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -66,6 +69,62 @@ const BugAssigneePill = ({ assignee }) => (
   </span>
 );
 
+const BugCardTags = ({ tags, isTagging, badgeClassName, wrapperClassName = '' }) => {
+  if (tags && tags.length > 0) {
+    return (
+      <div className={`flex flex-wrap gap-1 mb-2 ${wrapperClassName}`.trim()}>
+        {tags.map((tag, idx) => (
+          <span key={idx} className={badgeClassName}>
+            {tag}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  if (isTagging) {
+    return (
+      <div className="flex flex-wrap gap-1 mb-2">
+        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 bg-purple-50 text-purple-600 border border-purple-200 rounded-md uppercase tracking-wider animate-pulse">
+          <Sparkles size={10} />
+          <span>AI tagging...</span>
+        </span>
+      </div>
+    );
+  }
+
+  return null;
+};
+
+const EmptyColumnState = ({ hasActiveFilters, hasAnyBugs, onClearFilters, icon: Icon, message }) => {
+  if (hasActiveFilters && hasAnyBugs) {
+    return (
+      <div className="flex-grow flex flex-col items-center justify-center text-center p-6">
+        <div className="w-14 h-14 mb-3 rounded-full bg-white border border-[#E5D4C3] flex items-center justify-center shadow-sm">
+          <Search size={24} className="text-[#A88B6E]" />
+        </div>
+        <p className="text-sm font-bold text-[#5C4A3D] mb-1.5">No matching bugs</p>
+        <button
+          type="button"
+          onClick={onClearFilters}
+          className="text-xs font-bold text-[#F4B976] hover:text-[#5C4A3D] underline underline-offset-4 transition-colors"
+        >
+          Clear filters
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-grow flex flex-col items-center justify-center text-center p-6 opacity-75">
+      <div className="w-14 h-14 mb-3 rounded-full bg-white/80 border border-[#E5D4C3] flex items-center justify-center">
+        <Icon size={26} className="text-[#A88B6E]" />
+      </div>
+      <p className="text-xs md:text-sm font-bold text-[#A88B6E]">{message}</p>
+    </div>
+  );
+};
+
 const formatAIResponse = (text) => {
     if (!text) return "";
     return text.replace(/\*\*(.*?)\*\*/g, '$1'); 
@@ -126,7 +185,25 @@ export default function Dashboard() {
   
   const [newBug, setNewBug] = useState({ title: '', description: '', priority: 'Medium', assignedTo: '' });
   const [imagePreview, setImagePreview] = useState(null); 
-  const [isUploading, setIsUploading] = useState(false);
+  const [isCreatingBug, setIsCreatingBug] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [taggingBugIds, setTaggingBugIds] = useState([]);
+  const tagSyncTimeoutsRef = useRef(new Set());
+
+  const [toasts, setToasts] = useState([]);
+  const toastCounterRef = useRef(0);
+  const [bugToDelete, setBugToDelete] = useState(null);
+  const [confettiKey, setConfettiKey] = useState(0);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const addToast = useCallback((message, type = 'info') => {
+    toastCounterRef.current += 1;
+    const id = `${Date.now()}-${toastCounterRef.current}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+  }, []);
   const [duplicates, setDuplicates] = useState([]);
   const [hasCheckedDuplicates, setHasCheckedDuplicates] = useState(false);
   const [isCheckingDuplicates, setIsCheckingDuplicates] = useState(false);
@@ -223,8 +300,9 @@ export default function Dashboard() {
 
   const copyInviteCode = () => {
     if (user?.inviteCode) {
-      navigator.clipboard.writeText(user.inviteCode);
+      navigator.clipboard?.writeText(user.inviteCode).catch(() => {});
       setCopied(true);
+      addToast('Invite code copied!', 'success');
       setTimeout(() => setCopied(false), 2000);
     }
   };
@@ -296,9 +374,65 @@ export default function Dashboard() {
       }
   };
 
+  const syncTagsForBug = async (bugId, isRetry = false) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/bugs`, {
+        headers: getAuthHeaders(),
+      });
+
+      if (await handleWorkspaceRemovalIfForbidden(response)) return;
+
+      if (!response.ok) {
+        if (!isRetry) {
+          scheduleTagSyncCheck(bugId, 7000, true);
+        } else {
+          setTaggingBugIds((prev) => prev.filter((id) => id !== bugId));
+        }
+        return;
+      }
+
+      const data = await response.json();
+      setBugs((prev) =>
+        prev.map((bug) => {
+          const fresh = data.find((b) => b._id === bug._id);
+          return fresh ? { ...bug, tags: fresh.tags } : bug;
+        })
+      );
+      setSelectedBug((prev) => {
+        if (!prev) return prev;
+        const fresh = data.find((b) => b._id === prev._id);
+        return fresh ? { ...prev, tags: fresh.tags } : prev;
+      });
+
+      const syncedBug = data.find((b) => b._id === bugId);
+      if (!syncedBug || (syncedBug.tags && syncedBug.tags.length > 0)) {
+        setTaggingBugIds((prev) => prev.filter((id) => id !== bugId));
+      } else if (!isRetry) {
+        scheduleTagSyncCheck(bugId, 7000, true);
+      } else {
+        setTaggingBugIds((prev) => prev.filter((id) => id !== bugId));
+      }
+    } catch {
+      if (!isRetry) {
+        scheduleTagSyncCheck(bugId, 7000, true);
+      } else {
+        setTaggingBugIds((prev) => prev.filter((id) => id !== bugId));
+      }
+    }
+  };
+
+  const scheduleTagSyncCheck = (bugId, delayMs, isRetry = false) => {
+    const timerId = setTimeout(() => {
+      tagSyncTimeoutsRef.current.delete(timerId);
+      syncTagsForBug(bugId, isRetry);
+    }, delayMs);
+    tagSyncTimeoutsRef.current.add(timerId);
+  };
+
   const handleCreateBug = async (e) => {
     e.preventDefault();
-    setIsUploading(true);
+    if (isCreatingBug) return;
+    setIsCreatingBug(true);
     try {
       const response = await fetch(`${API_BASE_URL}/api/bugs`, {
         method: 'POST',
@@ -315,19 +449,31 @@ export default function Dashboard() {
       if (response.ok) {
         const createdBug = await response.json();
         setBugs((prev) => [createdBug, ...prev]);
+        setTaggingBugIds((prev) =>
+          prev.includes(createdBug._id) ? prev : [...prev, createdBug._id]
+        );
         closeNewBugModal();
         setNewBug({ title: '', description: '', priority: 'Medium', assignedTo: '' });
-        setImagePreview(null); 
+        setImagePreview(null);
+        addToast('Bug reported! AI is tagging it in the background.', 'ai');
+        scheduleTagSyncCheck(createdBug._id, 3000, false);
+      } else {
+        const errorData = await response.json().catch(() => ({}));
+        addToast(errorData?.message || 'Failed to report bug.', 'error');
       }
     } catch (error) {
       console.error("Error creating bug", error);
+      addToast('Network error while creating bug.', 'error');
     } finally {
-        setIsUploading(false);
+      setIsCreatingBug(false);
     }
   };
 
   const handleUpdateStatus = async (bugId, newStatus, e) => {
     if (e) e.stopPropagation(); 
+
+    const previousBug = bugs.find((bug) => bug._id === bugId);
+    if (previousBug?.status === newStatus) return;
     
     const originalBugs = [...bugs];
     setBugs((prev) => prev.map(bug => bug._id === bugId ? { ...bug, status: newStatus } : bug));
@@ -345,12 +491,22 @@ export default function Dashboard() {
         const updated = await response.json();
         setBugs((prev) => prev.map(bug => bug._id === bugId ? updated : bug));
         if (selectedBug && selectedBug._id === bugId) setSelectedBug(updated);
+
+        if (newStatus === 'Squashed' && previousBug?.status !== 'Squashed') {
+          setConfettiKey((prev) => prev + 1);
+          addToast('Bug squashed! Nice work!', 'success');
+        } else {
+          addToast(`Moved to ${newStatus}.`, 'info');
+        }
       } else {
-        setBugs(originalBugs); 
+        setBugs(originalBugs);
+        const errorData = await response.json().catch(() => ({}));
+        addToast(errorData?.message || 'Failed to update bug status.', 'error');
       }
     } catch (error) {
       console.error("Error updating bug", error);
-      setBugs(originalBugs); 
+      setBugs(originalBugs);
+      addToast('Network error while updating bug status.', 'error');
     }
   };
 
@@ -379,8 +535,11 @@ export default function Dashboard() {
         const updated = await response.json();
         setBugs((prev) => prev.map((bug) => (bug._id === bugId ? updated : bug)));
         setSelectedBug((prev) => (prev && prev._id === bugId ? updated : prev));
+        addToast('Assignee updated.', 'success');
       } else {
         setBugs(originalBugs);
+        const errorData = await response.json().catch(() => ({}));
+        addToast(errorData?.message || 'Failed to update assignee.', 'error');
         const reverted = originalBugs.find((bug) => bug._id === bugId);
         if (reverted) {
           setSelectedBug((prev) => (prev && prev._id === bugId ? reverted : prev));
@@ -393,6 +552,7 @@ export default function Dashboard() {
     } catch (error) {
       console.error("Error assigning bug", error);
       setBugs(originalBugs);
+      addToast('Network error while updating assignee.', 'error');
       const reverted = originalBugs.find((bug) => bug._id === bugId);
       if (reverted) {
         setSelectedBug((prev) => (prev && prev._id === bugId ? reverted : prev));
@@ -405,6 +565,8 @@ export default function Dashboard() {
   };
 
   const handleSaveEdit = async () => {
+      if (isSavingEdit || !selectedBug) return;
+      setIsSavingEdit(true);
       try {
         const canModifyAssignee =
           user.role === 'Admin' ||
@@ -434,14 +596,27 @@ export default function Dashboard() {
           setBugs((prev) => prev.map(b => b._id === selectedBug._id ? updated : b));
           setSelectedBug(updated);
           setIsEditingBug(false);
+          addToast('Bug updated.', 'success');
+        } else {
+          const errorData = await response.json().catch(() => ({}));
+          addToast(errorData?.message || 'Failed to save edits.', 'error');
         }
       } catch (error) {
         console.error("Error saving edits", error);
+        addToast('Network error while saving edits.', 'error');
+      } finally {
+        setIsSavingEdit(false);
       }
   };
 
-  const handleDeleteBug = async (bugId) => {
-      if (!window.confirm("Are you sure you want to delete this bug permanently?")) return;
+  const handleDeleteBug = (bug) => {
+      setBugToDelete(bug);
+  };
+
+  const confirmDeleteBug = async () => {
+      if (!bugToDelete) return;
+      const bugId = bugToDelete._id;
+      setBugToDelete(null);
 
       const originalBugs = [...bugs];
       setBugs((prev) => prev.filter(b => b._id !== bugId));
@@ -455,15 +630,17 @@ export default function Dashboard() {
 
           if (await handleWorkspaceRemovalIfForbidden(response)) return;
 
-          if (!response.ok) {
+          if (response.ok) {
+              addToast('Bug deleted.', 'info');
+          } else {
               setBugs(originalBugs); 
-              const errorData = await response.json();
-              alert(`Failed to delete bug: ${errorData.message}`);
+              const errorData = await response.json().catch(() => ({}));
+              addToast(`Failed to delete bug: ${errorData?.message || 'Server error'}`, 'error');
           }
       } catch (error) {
           console.error("Error deleting bug", error);
           setBugs(originalBugs); 
-          alert("A network error occurred while trying to delete the bug.");
+          addToast('A network error occurred while trying to delete the bug.', 'error');
       }
   };
 
@@ -487,13 +664,14 @@ export default function Dashboard() {
               setBugs((prev) => prev.map(b => b._id === updatedBug._id ? updatedBug : b));
               setSelectedBug(updatedBug);
               setNewComment('');
+              addToast('Comment added.', 'success');
           } else {
-              const errorData = await response.json();
-              alert(`Failed to add comment: ${errorData.message}`);
+              const errorData = await response.json().catch(() => ({}));
+              addToast(`Failed to add comment: ${errorData?.message || 'Server error'}`, 'error');
           }
       } catch (error) {
           console.error("Error adding comment", error);
-          alert("A network error occurred while adding the comment.");
+          addToast('A network error occurred while adding the comment.', 'error');
       } finally {
           setIsSubmittingComment(false);
       }
@@ -521,9 +699,11 @@ export default function Dashboard() {
               setAiSolution(data.solution);
           } else {
               setAiSolution("Error connecting to the AI server.");
+              addToast('Error connecting to the AI server.', 'error');
           }
       } catch (error) {
           setAiSolution("Network error while trying to reach the AI.");
+          addToast('Network error while trying to reach the AI.', 'error');
       } finally {
           setIsAiLoading(false);
       }
@@ -549,12 +729,13 @@ export default function Dashboard() {
               setBugs((prev) => prev.map((b) => (b._id === updatedBug._id ? updatedBug : b)));
               setSelectedBug(updatedBug);
               setAiSavedToComments(true);
+              addToast('AI fix saved to comments!', 'success');
           } else {
               const errorData = await response.json().catch(() => ({}));
-              alert(`Failed to save AI fix to comments: ${errorData?.message || 'Server error'}`);
+              addToast(`Failed to save AI fix to comments: ${errorData?.message || 'Server error'}`, 'error');
           }
       } catch {
-          alert("A network error occurred while saving the AI fix to comments.");
+          addToast('A network error occurred while saving the AI fix to comments.', 'error');
       } finally {
           setIsSavingAiComment(false);
       }
@@ -634,6 +815,8 @@ Based on this information, please:
       if (launchTimerRef.current) {
           clearTimeout(launchTimerRef.current);
       }
+      tagSyncTimeoutsRef.current.forEach((timerId) => clearTimeout(timerId));
+      tagSyncTimeoutsRef.current.clear();
   }, []);
 
   const closeExpandedBug = useCallback(() => {
@@ -652,7 +835,7 @@ Based on this information, please:
   }, []);
 
   useEffect(() => {
-      if (!selectedBug) return undefined;
+      if (!selectedBug || bugToDelete) return undefined;
       const handleKeyDown = (e) => {
           if (e.key === 'Escape') {
               closeExpandedBug();
@@ -660,7 +843,7 @@ Based on this information, please:
       };
       window.addEventListener('keydown', handleKeyDown);
       return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedBug, closeExpandedBug]);
+  }, [selectedBug, bugToDelete, closeExpandedBug]);
 
   const openExpandedBug = (bug) => {
       setSelectedBug(bug);
@@ -742,6 +925,15 @@ Based on this information, please:
   const inProgressBugs = filteredBugs.filter(b => b.status === 'In Progress');
   const squashedBugs = filteredBugs.filter(b => b.status === 'Squashed');
 
+  const totalBugsCount = bugs.length;
+  const inProgressCount = bugs.filter((b) => b.status === 'In Progress').length;
+  const criticalOpenCount = bugs.filter(
+    (b) => b.priority === 'Critical' && b.status !== 'Squashed'
+  ).length;
+  const squashedCount = bugs.filter((b) => b.status === 'Squashed').length;
+  const squashRate =
+    totalBugsCount > 0 ? Math.round((squashedCount / totalBugsCount) * 100) : 0;
+
   const SkeletonCard = () => (
       <div className="bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] animate-pulse flex flex-col h-32">
           <div className="flex justify-between items-start mb-2">
@@ -801,6 +993,93 @@ Based on this information, please:
           </div>
         </div>
       </nav>
+
+      {/* Workspace Stats Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <div className="bg-white/80 px-4 py-3 rounded-2xl border border-[#E5D4C3] shadow-sm flex items-center justify-between gap-3">
+          <div>
+            <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.textLight}`}>
+              Total Bugs
+            </p>
+            <p className={`text-xl md:text-2xl font-bold ${theme.textDark} leading-tight mt-0.5`}>
+              {totalBugsCount}
+            </p>
+          </div>
+          <div className="p-2.5 rounded-xl bg-[#FDF8EE] border border-[#E5D4C3] text-[#F4B976]">
+            <Disc size={18} />
+          </div>
+        </div>
+
+        <div className="bg-white/80 px-4 py-3 rounded-2xl border border-[#E5D4C3] shadow-sm flex items-center justify-between gap-3">
+          <div>
+            <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.textLight}`}>
+              In Progress
+            </p>
+            <p className={`text-xl md:text-2xl font-bold ${theme.textDark} leading-tight mt-0.5`}>
+              {inProgressCount}
+            </p>
+          </div>
+          <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-100 text-blue-500">
+            <BugIcon size={18} />
+          </div>
+        </div>
+
+        <div
+          className={`px-4 py-3 rounded-2xl border shadow-sm flex items-center justify-between gap-3 transition-colors ${
+            criticalOpenCount > 0
+              ? 'bg-rose-50/90 border-rose-200'
+              : 'bg-white/80 border-[#E5D4C3]'
+          }`}
+        >
+          <div>
+            <p
+              className={`text-[10px] font-bold uppercase tracking-wider ${
+                criticalOpenCount > 0 ? 'text-rose-600' : theme.textLight
+              }`}
+            >
+              Critical Open
+            </p>
+            <p
+              className={`text-xl md:text-2xl font-bold leading-tight mt-0.5 ${
+                criticalOpenCount > 0 ? 'text-rose-700' : theme.textDark
+              }`}
+            >
+              {criticalOpenCount}
+            </p>
+          </div>
+          <div
+            className={`p-2.5 rounded-xl border ${
+              criticalOpenCount > 0
+                ? 'bg-rose-100 border-rose-200 text-rose-600'
+                : 'bg-[#FDF8EE] border-[#E5D4C3] text-[#A88B6E]'
+            }`}
+          >
+            <AlertTriangle size={18} />
+          </div>
+        </div>
+
+        <div className="bg-white/80 px-4 py-3 rounded-2xl border border-[#E5D4C3] shadow-sm flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.textLight}`}>
+                Squash Rate
+              </p>
+              <p className={`text-xl md:text-2xl font-bold ${theme.textDark} leading-tight mt-0.5`}>
+                {squashRate}%
+              </p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-green-50 border border-green-200 text-green-600">
+              <CheckCircle2 size={18} />
+            </div>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-[#E5D4C3]/50 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-green-500 transition-all duration-500 ease-out"
+              style={{ width: `${squashRate}%` }}
+            />
+          </div>
+        </div>
+      </div>
 
       <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center mb-6 gap-3">
         <div className="flex-1 flex flex-wrap items-center gap-3 w-full">
@@ -913,13 +1192,13 @@ Based on this information, please:
           {isFetching ? (
               <><SkeletonCard /><SkeletonCard /></>
           ) : todoBugs.length === 0 ? (
-              <div className="flex-grow flex flex-col items-center justify-center text-center p-6 opacity-50">
-                  <div className="w-16 h-16 mb-4 rounded-full bg-gray-200 flex items-center justify-center">
-                      <CheckCircle2 size={32} className="text-gray-400" />
-                  </div>
-                  <p className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">Nothing to do!</p>
-                  <p className="text-xs text-gray-400">Enjoy your coffee, or report a new bug.</p>
-              </div>
+              <EmptyColumnState
+                hasActiveFilters={hasActiveFilters}
+                hasAnyBugs={bugs.length > 0}
+                onClearFilters={clearFilters}
+                icon={CheckCircle2}
+                message="All clear! No bugs waiting."
+              />
           ) : todoBugs.map(bug => (
             <div 
                 key={bug._id} 
@@ -937,13 +1216,11 @@ Based on this information, please:
               </div>
               <h4 className={`font-bold ${theme.textDark} mb-1`}>{bug.title}</h4>
               <div className="mt-auto pt-3">
-                  {bug.tags && bug.tags.length > 0 && (
-                     <div className="flex flex-wrap gap-1 mb-2">
-                        {bug.tags.map((tag, idx) => (
-                           <span key={idx} className="text-[10px] font-bold px-2 py-0.5 bg-purple-100 text-purple-600 rounded-md uppercase tracking-wider">{tag}</span>
-                        ))}
-                     </div>
-                  )}
+                  <BugCardTags
+                    tags={bug.tags}
+                    isTagging={taggingBugIds.includes(bug._id)}
+                    badgeClassName="text-[10px] font-bold px-2 py-0.5 bg-purple-100 text-purple-600 rounded-md uppercase tracking-wider"
+                  />
                   <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-100">
                       <div className="flex items-center gap-2 min-w-0">
                           {bug.createdBy && (
@@ -976,13 +1253,13 @@ Based on this information, please:
           {isFetching ? (
               <SkeletonCard />
           ) : inProgressBugs.length === 0 ? (
-              <div className="flex-grow flex flex-col items-center justify-center text-center p-6 opacity-50">
-                  <div className="w-16 h-16 mb-4 rounded-full bg-gray-200 flex items-center justify-center">
-                      <BugIcon size={32} className="text-gray-400" />
-                  </div>
-                  <p className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">Clean board</p>
-                  <p className="text-xs text-gray-400">No bugs currently in progress.</p>
-              </div>
+              <EmptyColumnState
+                hasActiveFilters={hasActiveFilters}
+                hasAnyBugs={bugs.length > 0}
+                onClearFilters={clearFilters}
+                icon={BugIcon}
+                message="Nothing in progress right now."
+              />
           ) : inProgressBugs.map(bug => (
              <div 
                 key={bug._id} 
@@ -1000,13 +1277,11 @@ Based on this information, please:
              </div>
              <h4 className={`font-bold ${theme.textDark} mb-1`}>{bug.title}</h4>
               <div className="mt-auto pt-3">
-                  {bug.tags && bug.tags.length > 0 && (
-                     <div className="flex flex-wrap gap-1 mb-2">
-                        {bug.tags.map((tag, idx) => (
-                           <span key={idx} className="text-[10px] font-bold px-2 py-0.5 bg-blue-50 text-blue-600 rounded-md uppercase tracking-wider">{tag}</span>
-                        ))}
-                     </div>
-                  )}
+                  <BugCardTags
+                    tags={bug.tags}
+                    isTagging={taggingBugIds.includes(bug._id)}
+                    badgeClassName="text-[10px] font-bold px-2 py-0.5 bg-blue-50 text-blue-600 rounded-md uppercase tracking-wider"
+                  />
                   <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-100">
                       <div className="flex items-center gap-2 min-w-0">
                           {bug.createdBy && (
@@ -1039,13 +1314,13 @@ Based on this information, please:
           {isFetching ? (
               <SkeletonCard />
           ) : squashedBugs.length === 0 ? (
-              <div className="flex-grow flex flex-col items-center justify-center text-center p-6 opacity-50">
-                  <div className="w-16 h-16 mb-4 rounded-full bg-gray-200 flex items-center justify-center">
-                      <Sparkles size={32} className="text-gray-400" />
-                  </div>
-                  <p className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">No bugs squashed yet</p>
-                  <p className="text-xs text-gray-400">Get to work and start squashing!</p>
-              </div>
+              <EmptyColumnState
+                hasActiveFilters={hasActiveFilters}
+                hasAnyBugs={bugs.length > 0}
+                onClearFilters={clearFilters}
+                icon={Sparkles}
+                message="No squashed bugs yet — time to squash one!"
+              />
           ) : squashedBugs.map(bug => (
              <div 
                 key={bug._id} 
@@ -1064,13 +1339,12 @@ Based on this information, please:
              <h4 className={`font-bold line-through ${theme.textDark} mb-1`}>{bug.title}</h4>
 
               <div className="mt-auto pt-3">
-                  {bug.tags && bug.tags.length > 0 && (
-                     <div className="flex flex-wrap gap-1 mb-2 opacity-60">
-                        {bug.tags.map((tag, idx) => (
-                           <span key={idx} className="text-[10px] font-bold px-2 py-0.5 bg-gray-200 text-gray-500 rounded-md uppercase tracking-wider">{tag}</span>
-                        ))}
-                     </div>
-                  )}
+                  <BugCardTags
+                    tags={bug.tags}
+                    isTagging={taggingBugIds.includes(bug._id)}
+                    badgeClassName="text-[10px] font-bold px-2 py-0.5 bg-gray-200 text-gray-500 rounded-md uppercase tracking-wider"
+                    wrapperClassName="opacity-60"
+                  />
                   <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-200 opacity-60">
                       <div className="flex items-center gap-2 min-w-0">
                           {bug.createdBy && (
@@ -1267,8 +1541,13 @@ Based on this information, please:
                 <button type="button" onClick={closeNewBugModal} className="flex-1 py-3 rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors">
                   Cancel
                 </button>
-                <button type="submit" disabled={isUploading} className={`flex-1 py-3 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 disabled:opacity-70 flex justify-center items-center gap-2`}>
-                  {isUploading ? <><CircleDashed size={18} className="animate-spin" /> Uploading...</> : 'Save Bug'}
+                <button type="submit" disabled={isCreatingBug} className={`flex-1 py-3 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed flex justify-center items-center gap-2`}>
+                  {isCreatingBug ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" />
+                      <span>{(imagePreview || newBug.image) ? 'Uploading & Saving...' : 'Saving Bug...'}</span>
+                    </>
+                  ) : 'Save Bug'}
                 </button>
               </div>
             </form>
@@ -1302,7 +1581,7 @@ Based on this information, please:
                     <div className="absolute top-4 right-14 md:top-8 md:right-8 flex gap-2 z-10">
                         {(selectedBug.createdBy?._id === user._id || user.role === 'Admin') && (
                            <button 
-                             onClick={() => handleDeleteBug(selectedBug._id)}
+                             onClick={() => handleDeleteBug(selectedBug)}
                              className="p-2 bg-white rounded-full text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors shadow-sm"
                              title="Delete Bug"
                            >
@@ -1550,8 +1829,23 @@ Based on this information, please:
                                 <button onClick={() => setIsEditingBug(false)} className="flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors flex items-center justify-center gap-2">
                                     <X size={16} className="md:w-[18px] md:h-[18px]" /> Cancel
                                 </button>
-                                <button onClick={handleSaveEdit} className={`flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 flex items-center justify-center gap-2`}>
-                                    <Save size={16} className="md:w-[18px] md:h-[18px]" /> Save
+                                <button
+                                    type="button"
+                                    onClick={handleSaveEdit}
+                                    disabled={isSavingEdit}
+                                    className={`flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
+                                >
+                                    {isSavingEdit ? (
+                                      <>
+                                        <Loader2 size={16} className="animate-spin md:w-[18px] md:h-[18px]" />
+                                        <span>Saving...</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Save size={16} className="md:w-[18px] md:h-[18px]" />
+                                        <span>Save</span>
+                                      </>
+                                    )}
                                 </button>
                             </>
                         ) : (
@@ -1758,7 +2052,28 @@ Based on this information, please:
         onInviteCodeUpdated={handleInviteCodeUpdated}
         onMemberRemoved={handleMemberRemoved}
         onWorkspaceAccessRevoked={handleLogout}
+        onToast={addToast}
       />
+
+      <ConfirmModal
+        isOpen={Boolean(bugToDelete)}
+        title="Delete Bug?"
+        message={
+          bugToDelete
+            ? `Are you sure you want to permanently delete "${bugToDelete.title}"? This action cannot be undone.`
+            : ''
+        }
+        confirmText="Delete Bug"
+        variant="danger"
+        onConfirm={confirmDeleteBug}
+        onCancel={() => setBugToDelete(null)}
+      />
+
+      {confettiKey > 0 && (
+        <SquashConfetti key={confettiKey} onComplete={() => setConfettiKey(0)} />
+      )}
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

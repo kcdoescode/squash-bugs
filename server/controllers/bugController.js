@@ -76,25 +76,25 @@ const createBug = async (req, res) => {
       return res.status(400).json({ message: assigneeError });
     }
 
-    // 1. Generate Tags using AI
-    const tags = await analyzeBugAndGenerateTags(title, description);
-
-    // 2. Upload Image to Cloudinary (If provided)
+    // 1. Upload Image to Cloudinary (If provided)
     let imageUrl = '';
     if (image) {
       const uploadResponse = await cloudinary.uploader.upload(image, {
-        folder: 'squash_bugs', // Puts it in a neat folder in your Cloudinary account
+        folder: 'squash_bugs',
+        resource_type: 'image',
+        quality: 'auto',
+        fetch_format: 'auto',
       });
       imageUrl = uploadResponse.secure_url;
     }
 
-    // 3. Save Bug to MongoDB
+    // 2. Save Bug to MongoDB immediately with empty tags
     const bug = await Bug.create({
       title,
       description,
       priority,
-      imageUrl, // Saving the Cloudinary web link!
-      tags, 
+      imageUrl,
+      tags: [],
       organizationId: req.user.organizationId,
       createdBy: req.user._id,
       assignedTo: resolvedAssignee ?? null
@@ -102,6 +102,18 @@ const createBug = async (req, res) => {
 
     const populatedBug = await populateBugDetails(Bug.findById(bug._id));
     res.status(201).json(populatedBug);
+
+    // 3. Generate AI tags in the background without blocking the response
+    (async () => {
+      try {
+        const tags = await analyzeBugAndGenerateTags(title, description);
+        if (Array.isArray(tags) && tags.length > 0) {
+          await Bug.findByIdAndUpdate(bug._id, { $set: { tags } });
+        }
+      } catch (err) {
+        console.error('Background AI tagging failed:', err.message);
+      }
+    })();
 
   } catch (error) {
     console.error("Bug Creation Error:", error);

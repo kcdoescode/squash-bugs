@@ -11,6 +11,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
+import ConfirmModal from './ConfirmModal';
 
 const getInitials = (name) => {
   if (!name) return '?';
@@ -33,11 +34,13 @@ export default function TeamModal({
   onInviteCodeUpdated,
   onMemberRemoved,
   onWorkspaceAccessRevoked,
+  onToast,
 }) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [removingMemberId, setRemovingMemberId] = useState(null);
   const [error, setError] = useState('');
+  const [confirmAction, setConfirmAction] = useState(null);
 
   if (!isOpen) return null;
 
@@ -49,20 +52,13 @@ export default function TeamModal({
 
   const handleCopyInviteCode = () => {
     if (!inviteCode) return;
-    navigator.clipboard.writeText(inviteCode);
+    navigator.clipboard?.writeText(inviteCode).catch(() => {});
     setCopiedCode(true);
+    onToast?.('Invite code copied!', 'success');
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const handleRegenerateCode = async () => {
-    if (
-      !window.confirm(
-        'Generate a new invite code? Your previous invite code will stop working immediately.'
-      )
-    ) {
-      return;
-    }
-
+  const executeRegenerateCode = async () => {
     setError('');
     setIsRegenerating(true);
     try {
@@ -79,25 +75,36 @@ export default function TeamModal({
 
       if (response.ok && data.inviteCode) {
         onInviteCodeUpdated?.(data.inviteCode);
+        onToast?.('Invite code regenerated!', 'success');
       } else {
-        setError(data?.message || 'Failed to regenerate invite code.');
+        const message = data?.message || 'Failed to regenerate invite code.';
+        setError(message);
+        onToast?.(message, 'error');
       }
     } catch {
-      setError('Network error while regenerating invite code.');
+      const message = 'Network error while regenerating invite code.';
+      setError(message);
+      onToast?.(message, 'error');
     } finally {
       setIsRegenerating(false);
     }
   };
 
-  const handleRemoveMember = async (member) => {
-    if (
-      !window.confirm(
-        `Remove ${member.name} from ${workspaceName}? Any bugs assigned to them will become unassigned.`
-      )
-    ) {
-      return;
-    }
+  const handleRegenerateCode = () => {
+    setConfirmAction({
+      title: 'Regenerate Invite Code?',
+      message:
+        'Generate a new invite code? Your previous invite code will stop working immediately.',
+      confirmText: 'Regenerate Code',
+      variant: 'primary',
+      onConfirm: () => {
+        setConfirmAction(null);
+        executeRegenerateCode();
+      },
+    });
+  };
 
+  const executeRemoveMember = async (member) => {
     setError('');
     setRemovingMemberId(member._id);
     try {
@@ -117,14 +124,32 @@ export default function TeamModal({
 
       if (response.ok) {
         await onMemberRemoved?.();
+        onToast?.(`${member.name} removed from workspace.`, 'info');
       } else {
-        setError(data?.message || 'Failed to remove team member.');
+        const message = data?.message || 'Failed to remove team member.';
+        setError(message);
+        onToast?.(message, 'error');
       }
     } catch {
-      setError('Network error while removing team member.');
+      const message = 'Network error while removing team member.';
+      setError(message);
+      onToast?.(message, 'error');
     } finally {
       setRemovingMemberId(null);
     }
+  };
+
+  const handleRemoveMember = (member) => {
+    setConfirmAction({
+      title: `Remove ${member.name}?`,
+      message: `Remove ${member.name} from ${workspaceName}? Any bugs assigned to them will become unassigned.`,
+      confirmText: 'Remove Member',
+      variant: 'danger',
+      onConfirm: () => {
+        setConfirmAction(null);
+        executeRemoveMember(member);
+      },
+    });
   };
 
   return (
@@ -299,6 +324,16 @@ export default function TeamModal({
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(confirmAction)}
+        title={confirmAction?.title}
+        message={confirmAction?.message}
+        confirmText={confirmAction?.confirmText}
+        variant={confirmAction?.variant}
+        onConfirm={() => confirmAction?.onConfirm?.()}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Mail, Lock, User, ArrowLeft, Disc, KeyRound, Building2, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, User, ArrowLeft, Disc, KeyRound, Building2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 
 
@@ -27,6 +27,7 @@ export default function Signup() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -34,7 +35,9 @@ export default function Signup() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
+    setIsLoading(true);
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/auth/signup`, {
@@ -54,6 +57,8 @@ export default function Signup() {
       }
     } catch (err) {
       setError('Failed to connect to the server.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -157,8 +162,19 @@ export default function Signup() {
             </button>
           </div>
 
-          <button type="submit" className={`w-full py-4 mt-6 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold text-lg transition-all shadow-lg active:scale-95`}>
-            {mode === 'create' ? 'Create Workspace' : 'Join Team'}
+          <button
+            type="submit"
+            disabled={isLoading}
+            className={`w-full py-4 mt-6 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold text-lg transition-all shadow-lg active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
+          >
+            {isLoading ? (
+              <>
+                <Loader2 size={20} className="animate-spin" />
+                <span>{mode === 'create' ? 'Creating Workspace...' : 'Joining Team...'}</span>
+              </>
+            ) : (
+              mode === 'create' ? 'Create Workspace' : 'Join Team'
+            )}
           </button>
         </form>
 
