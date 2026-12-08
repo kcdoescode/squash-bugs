@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck, AlertTriangle } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
@@ -20,6 +20,27 @@ const PRIORITY_RANK = {
   Medium: 2,
   Low: 1,
 };
+
+const EXTERNAL_AI_PROVIDERS = [
+  {
+    name: 'ChatGPT',
+    url: 'https://chatgpt.com/',
+    icon: MessageSquare,
+    hoverClass: 'hover:border-green-400 hover:text-green-600',
+  },
+  {
+    name: 'Gemini',
+    url: 'https://gemini.google.com/',
+    icon: Sparkles,
+    hoverClass: 'hover:border-blue-400 hover:text-blue-600',
+  },
+  {
+    name: 'Claude',
+    url: 'https://claude.ai/new',
+    icon: Bot,
+    hoverClass: 'hover:border-orange-400 hover:text-orange-600',
+  },
+];
 
 const getInitials = (name) => {
   if (!name) return '?';
@@ -92,6 +113,8 @@ export default function Dashboard() {
   const [aiTab, setAiTab] = useState('solution');
   const [generatedPrompt, setGeneratedPrompt] = useState('');
   const [promptCopied, setPromptCopied] = useState(false);
+  const [launchedProvider, setLaunchedProvider] = useState('');
+  const launchTimerRef = useRef(null);
   const [aiSolution, setAiSolution] = useState('');
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [isSavingAiComment, setIsSavingAiComment] = useState(false);
@@ -587,14 +610,37 @@ Based on this information, please:
   };
 
   const copyPrompt = () => {
-      navigator.clipboard.writeText(generatedPrompt);
+      navigator.clipboard?.writeText(generatedPrompt).catch(() => {});
       setPromptCopied(true);
       setTimeout(() => setPromptCopied(false), 2000);
   };
 
+  const handleLaunchExternalAI = (url, providerName) => {
+      if (generatedPrompt) {
+          navigator.clipboard?.writeText(generatedPrompt).catch(() => {});
+      }
+      setLaunchedProvider(providerName);
+      if (launchTimerRef.current) {
+          clearTimeout(launchTimerRef.current);
+      }
+      launchTimerRef.current = setTimeout(() => {
+          setLaunchedProvider('');
+          launchTimerRef.current = null;
+      }, 2500);
+      window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  useEffect(() => () => {
+      if (launchTimerRef.current) {
+          clearTimeout(launchTimerRef.current);
+      }
+  }, []);
+
   const closeExpandedBug = useCallback(() => {
       setSelectedBug(null); 
       setGeneratedPrompt('');
+      setPromptCopied(false);
+      setLaunchedProvider('');
       setAiSolution('');
       setAiTab('solution');
       setIsEditingBug(false);
@@ -619,6 +665,8 @@ Based on this information, please:
   const openExpandedBug = (bug) => {
       setSelectedBug(bug);
       setGeneratedPrompt('');
+      setPromptCopied(false);
+      setLaunchedProvider('');
       setAiSolution('');
       setAiTab('solution');
       setIsEditingBug(false);
@@ -1658,14 +1706,37 @@ Based on this information, please:
                                         
                                         <div className="mt-4 md:mt-6">
                                             <p className={`text-[10px] md:text-sm font-bold ${theme.textLight} mb-2 md:mb-3 uppercase tracking-wider`}>Try it here:</p>
-                                            <div className="flex gap-2 md:gap-3">
-                                                <a href="https://chat.openai.com/" target="_blank" rel="noreferrer" className="flex-1 py-2 md:py-3 bg-white border-2 border-gray-200 rounded-lg md:rounded-xl flex items-center justify-center gap-1.5 md:gap-2 text-[10px] md:text-sm font-bold text-gray-700 hover:border-green-400 hover:text-green-600 transition-colors shadow-sm">
-                                                    <MessageSquare size={14} className="md:w-[16px] md:h-[16px]"/> ChatGPT
-                                                </a>
-                                                <a href="https://gemini.google.com/" target="_blank" rel="noreferrer" className="flex-1 py-2 md:py-3 bg-white border-2 border-gray-200 rounded-lg md:rounded-xl flex items-center justify-center gap-1.5 md:gap-2 text-[10px] md:text-sm font-bold text-gray-700 hover:border-blue-400 hover:text-blue-600 transition-colors shadow-sm">
-                                                    <Sparkles size={14} className="md:w-[16px] md:h-[16px]"/> Gemini
-                                                </a>
+                                            <div className="grid grid-cols-3 gap-2 md:gap-3">
+                                              {EXTERNAL_AI_PROVIDERS.map((provider) => {
+                                                const ProviderIcon = provider.icon;
+                                                const isLaunching = launchedProvider === provider.name;
+                                                return (
+                                                  <button
+                                                    key={provider.name}
+                                                    type="button"
+                                                    onClick={() => handleLaunchExternalAI(provider.url, provider.name)}
+                                                    className={`py-2 md:py-3 px-2 bg-white border-2 border-gray-200 rounded-lg md:rounded-xl flex items-center justify-center gap-1.5 text-[10px] md:text-sm font-bold text-gray-700 ${provider.hoverClass} transition-colors shadow-sm cursor-pointer`}
+                                                  >
+                                                    {isLaunching ? (
+                                                      <>
+                                                        <Check size={14} className="md:w-[16px] md:h-[16px] shrink-0 text-green-600" />
+                                                        <span className="truncate">Copied! Opening...</span>
+                                                      </>
+                                                    ) : (
+                                                      <>
+                                                        <ProviderIcon size={14} className="md:w-[16px] md:h-[16px] shrink-0" />
+                                                        <span>{provider.name}</span>
+                                                      </>
+                                                    )}
+                                                  </button>
+                                                );
+                                              })}
                                             </div>
+                                            {launchedProvider && (
+                                              <p className="mt-2 text-[11px] font-bold text-[#A88B6E] text-center">
+                                                Prompt copied — just press Ctrl+V to paste!
+                                              </p>
+                                            )}
                                         </div>
                                     </div>
                                 )}

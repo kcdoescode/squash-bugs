@@ -31,6 +31,107 @@ if (openRouterApiKey) {
   );
 }
 
+const DEFAULT_GEMINI_MODELS = [
+  "gemini-flash-latest",
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+];
+
+const envGeminiModels = (process.env.GEMINI_MODELS || "")
+  .split(",")
+  .map((model) => model.trim())
+  .filter(Boolean);
+
+const GEMINI_MODELS =
+  envGeminiModels.length > 0 ? envGeminiModels : DEFAULT_GEMINI_MODELS;
+
+const OPENROUTER_FREE_MODEL = "openrouter/free";
+const OPENROUTER_FALLBACK_MODELS = [
+  OPENROUTER_FREE_MODEL,
+  "nvidia/nemotron-3.5-super-vl:free",
+  "google/gemma-4-26b-a4b-it:free",
+];
+
+const COOLDOWN_MS = {
+  429: 5 * 60 * 1000,
+  503: 5 * 60 * 1000,
+  404: 60 * 60 * 1000,
+};
+
+// Tracks cooldown expiration timestamps for models failing with 429/503/404
+const modelCooldowns = new Map();
+
+const getErrorStatusCode = (error) => {
+  const numeric = Number(error?.status ?? error?.statusCode);
+  if (!Number.isNaN(numeric) && numeric > 0) {
+    return numeric;
+  }
+  const match =
+    typeof error?.message === "string"
+      ? error.message.match(/\b(401|404|429|503)\b/)
+      : null;
+  return match ? Number(match[1]) : null;
+};
+
+const isModelOnCooldown = (modelKey, now = Date.now()) => {
+  const expiresAt = modelCooldowns.get(modelKey);
+  if (!expiresAt) return false;
+  if (now >= expiresAt) {
+    modelCooldowns.delete(modelKey);
+    return false;
+  }
+  return true;
+};
+
+const setModelCooldown = (modelKey, error) => {
+  const statusCode = getErrorStatusCode(error);
+  const durationMs = COOLDOWN_MS[statusCode];
+  if (durationMs) {
+    modelCooldowns.set(modelKey, Date.now() + durationMs);
+  }
+};
+
+const getActiveCandidates = (models, providerPrefix) => {
+  const now = Date.now();
+  const available = models.filter(
+    (model) => !isModelOnCooldown(`${providerPrefix}:${model}`, now)
+  );
+  if (available.length > 0) {
+    return available;
+  }
+  console.warn(
+    `All ${providerPrefix} models are on cooldown; bypassing cooldowns to retry all.`
+  );
+  return models;
+};
+
+const stripCodeFences = (rawText) => {
+  if (!rawText || typeof rawText !== "string") {
+    return "";
+  }
+  return rawText
+    .trim()
+    .replace(/^```(?:[a-zA-Z0-9_-]+)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+};
+
+const formatErrorSummary = (error) => {
+  if (!error) return "Unknown error";
+  const statusPart = error.status || error.code;
+  const messagePart = typeof error.message === "string"
+    ? error.message.replace(/\s+/g, " ").trim().slice(0, 140)
+    : "";
+
+  if (statusPart && messagePart) {
+    return `${statusPart} (${messagePart})`;
+  }
+  return String(statusPart || messagePart || "Unknown error");
+};
+
 // ==============================
 // OpenRouter fallback
 // ==============================
@@ -40,79 +141,98 @@ const generateWithOpenRouter = async (prompt) => {
     throw new Error("OPENROUTER_API_KEY is not configured");
   }
 
-  console.log("Attempting request with OpenRouter free model...");
+  let lastError = null;
+  const modelsToTry = getActiveCandidates(OPENROUTER_FALLBACK_MODELS, "openrouter");
 
-  const controller = new AbortController();
+  for (const modelId of modelsToTry) {
+    const cooldownKey = `openrouter:${modelId}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      controller.abort();
+    }, 30000);
 
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, 30000);
+    try {
+      console.log(`Attempting request with OpenRouter model: ${modelId}`);
 
-  try {
-    const response = await fetch(
-      "https://openrouter.ai/api/v1/chat/completions",
-      {
-        method: "POST",
+      const response = await fetch(
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+          method: "POST",
 
-        headers: {
-          Authorization: `Bearer ${openRouterApiKey}`,
-          "Content-Type": "application/json",
-          "X-OpenRouter-Title": "Squash Bugs",
-        },
+          headers: {
+            Authorization: `Bearer ${openRouterApiKey}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": process.env.CLIENT_URL || "http://localhost:5173",
+            "X-Title": "Squash Bugs",
+            "X-OpenRouter-Title": "Squash Bugs",
+          },
 
-        body: JSON.stringify({
-          model: "openrouter/free",
+          body: JSON.stringify({
+            model: modelId,
 
-          messages: [
-            {
-              role: "user",
-              content: prompt,
-            },
-          ],
+            messages: [
+              {
+                role: "user",
+                content: prompt,
+              },
+            ],
 
-          temperature: 0.2,
-          max_tokens: 600,
-        }),
+            temperature: 0.2,
+            max_tokens: 600,
+          }),
 
-        signal: controller.signal,
+          signal: controller.signal,
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const errorMessage =
+          data?.error?.message ||
+          `OpenRouter request failed with status ${response.status}`;
+
+        const error = new Error(errorMessage);
+        error.status = response.status;
+
+        throw error;
       }
-    );
 
-    const data = await response.json();
+      const text = data?.choices?.[0]?.message?.content?.trim();
 
-    if (!response.ok) {
-      const errorMessage =
-        data?.error?.message ||
-        `OpenRouter request failed with status ${response.status}`;
+      if (!text) {
+        throw new Error(`OpenRouter model ${modelId} returned an empty response`);
+      }
 
-      const error = new Error(errorMessage);
-      error.status = response.status;
+      modelCooldowns.delete(cooldownKey);
+      console.log(
+        `AI response generated using OpenRouter (${data.model || modelId})`
+      );
 
-      throw error;
+      return text;
+    } catch (error) {
+      const normalizedError =
+        error.name === "AbortError"
+          ? new Error(`OpenRouter model ${modelId} timed out`)
+          : error;
+
+      lastError = normalizedError;
+      setModelCooldown(cooldownKey, normalizedError);
+
+      console.warn(
+        `OpenRouter model ${modelId} failed: ${formatErrorSummary(normalizedError)}`
+      );
+
+      if (getErrorStatusCode(normalizedError) === 401) {
+        console.warn("OpenRouter authentication failed. Stopping fallback attempts.");
+        break;
+      }
+    } finally {
+      clearTimeout(timeout);
     }
-
-    const text = data?.choices?.[0]?.message?.content?.trim();
-
-    if (!text) {
-      throw new Error("OpenRouter returned an empty response");
-    }
-
-    console.log(
-      `OpenRouter request succeeded using: ${
-        data.model || "an available free model"
-      }`
-    );
-
-    return text;
-  } catch (error) {
-    if (error.name === "AbortError") {
-      throw new Error("OpenRouter request timed out");
-    }
-
-    throw error;
-  } finally {
-    clearTimeout(timeout);
   }
+
+  throw lastError || new Error("All OpenRouter free models failed");
 };
 
 // ==============================
@@ -122,20 +242,14 @@ const generateWithOpenRouter = async (prompt) => {
 const generateWithFallback = async (prompt) => {
   let lastGeminiError = null;
 
-  const modelsToTry = [
-    "gemini-3.6-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-  ];
-
-  // First try Gemini
+  // First try Gemini free-tier models in priority order (skipping cooled-down models)
   if (ai) {
+    const modelsToTry = getActiveCandidates(GEMINI_MODELS, "gemini");
+
     for (const modelName of modelsToTry) {
+      const cooldownKey = `gemini:${modelName}`;
       try {
-        console.log(
-          `Attempting request with Gemini model: ${modelName}`
-        );
+        console.log(`Attempting request with Gemini model: ${modelName}`);
 
         const response = await ai.models.generateContent({
           model: modelName,
@@ -150,27 +264,23 @@ const generateWithFallback = async (prompt) => {
           );
         }
 
-        console.log(`Success with Gemini model: ${modelName}`);
+        modelCooldowns.delete(cooldownKey);
+        console.log(`AI response generated using Gemini (${modelName})`);
 
         return text;
       } catch (error) {
         lastGeminiError = error;
-
-        const status =
-          error.status ||
-          error.code ||
-          error.message ||
-          "Unknown error";
+        setModelCooldown(cooldownKey, error);
 
         console.warn(
-          `Gemini model ${modelName} failed. Reason: ${status}`
+          `Gemini model ${modelName} failed: ${formatErrorSummary(error)}`
         );
 
         /*
-         * A 401 or 403 generally affects all Gemini models,
-         * so stop trying Gemini and move to OpenRouter.
+         * A 401 invalid API key error affects all Gemini models,
+         * so stop trying Gemini and move directly to OpenRouter.
          */
-        if (error.status === 401 || error.status === 403) {
+        if (getErrorStatusCode(error) === 401) {
           console.warn(
             "Gemini authentication failed. Moving to OpenRouter."
           );
@@ -185,7 +295,7 @@ const generateWithFallback = async (prompt) => {
     );
   }
 
-  // If every Gemini attempt failed, try OpenRouter
+  // If every Gemini attempt failed, try OpenRouter free fallback chain
   try {
     console.warn(
       "Gemini is unavailable. Switching to OpenRouter fallback."
@@ -195,7 +305,7 @@ const generateWithFallback = async (prompt) => {
   } catch (openRouterError) {
     console.error(
       "OpenRouter fallback failed:",
-      openRouterError.message || openRouterError
+      formatErrorSummary(openRouterError)
     );
 
     const finalError = new Error(
@@ -248,9 +358,10 @@ Description: ${description}
     `.trim();
 
     const text = await generateWithFallback(prompt);
+    const cleanedText = stripCodeFences(text);
 
-    const tags = text
-      .split(",")
+    const tags = cleanedText
+      .split(/[,\n]+/)
       .map((tag) =>
         tag
           .trim()
@@ -311,15 +422,10 @@ Provide a short and easy-to-read response.
 // ==============================
 
 const parseDuplicateMatches = (rawText) => {
-  if (!rawText || typeof rawText !== "string") {
+  const cleaned = stripCodeFences(rawText);
+  if (!cleaned) {
     return [];
   }
-
-  const cleaned = rawText
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
 
   let parsed;
   try {
