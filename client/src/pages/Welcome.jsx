@@ -1,6 +1,8 @@
-import React from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc } from 'lucide-react';
+import { Disc, Sparkles, PlayCircle, Loader2 } from 'lucide-react';
+import { startDemoSession } from '../config/api';
+import DemoVideoModal from '../components/DemoVideoModal';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -13,6 +15,28 @@ const theme = {
 
 export default function Welcome() {
   const navigate = useNavigate();
+  const [isLoadingDemo, setIsLoadingDemo] = useState(false);
+  const [demoError, setDemoError] = useState('');
+  const [isVideoModalOpen, setIsVideoModalOpen] = useState(false);
+
+  const handleTryLiveDemo = async () => {
+    if (isLoadingDemo) return;
+    setDemoError('');
+    setIsLoadingDemo(true);
+
+    try {
+      await startDemoSession();
+      navigate('/dashboard');
+    } catch (err) {
+      setDemoError(
+        err?.message && err.message !== 'Failed to fetch'
+          ? err.message
+          : 'Unable to reach the server. Please try again shortly.'
+      );
+    } finally {
+      setIsLoadingDemo(false);
+    }
+  };
 
   return (
     <div className={`min-h-screen ${theme.bg} flex flex-col items-center justify-center relative overflow-hidden font-sans`}>
@@ -46,8 +70,58 @@ export default function Welcome() {
               Sign Up
             </button>
           </div>
+
+          <div className="flex items-center gap-3 my-6">
+            <div className="flex-1 h-px bg-[#E5D4C3]"></div>
+            <span className={`text-[11px] font-bold uppercase tracking-wider ${theme.textLight} whitespace-nowrap`}>
+              Quick Recruiter Preview
+            </span>
+            <div className="flex-1 h-px bg-[#E5D4C3]"></div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 w-full">
+            <button
+              type="button"
+              onClick={handleTryLiveDemo}
+              disabled={isLoadingDemo}
+              className="flex-1 py-3 px-4 rounded-full bg-[#F4B976]/15 hover:bg-[#F4B976]/25 border border-[#F4B976]/60 text-[#5C4A3D] font-bold text-sm transition-all active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              {isLoadingDemo ? (
+                <>
+                  <Loader2 size={16} className="animate-spin text-[#EAA962]" />
+                  <span>Loading Demo...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} className="text-[#EAA962]" />
+                  <span>Try Live Demo</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsVideoModalOpen(true)}
+              className="flex-1 py-3 px-4 rounded-full bg-white/80 hover:bg-white border-2 border-[#E5D4C3] hover:border-[#F4B976] text-[#5C4A3D] font-bold text-sm transition-all active:scale-95 flex items-center justify-center gap-2"
+            >
+              <PlayCircle size={16} className="text-[#A88B6E]" />
+              <span>Watch Demo Video</span>
+            </button>
+          </div>
+
+          {demoError && (
+            <p className="mt-3 text-xs font-bold text-red-500">{demoError}</p>
+          )}
         </div>
       </div>
+
+      <DemoVideoModal
+        isOpen={isVideoModalOpen}
+        onClose={() => setIsVideoModalOpen(false)}
+        onTryDemo={handleTryLiveDemo}
+        isDemoLoading={isLoadingDemo}
+        demoError={demoError}
+      />
     </div>
   );
 }

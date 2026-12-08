@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck, AlertTriangle, Loader2 } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck, AlertTriangle, Loader2, RotateCcw } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
 import TeamModal from '../components/TeamModal';
 import ToastContainer from '../components/ToastContainer';
@@ -194,6 +194,7 @@ export default function Dashboard() {
   const toastCounterRef = useRef(0);
   const [bugToDelete, setBugToDelete] = useState(null);
   const [confettiKey, setConfettiKey] = useState(0);
+  const [isResettingDemo, setIsResettingDemo] = useState(false);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -220,6 +221,37 @@ export default function Dashboard() {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     navigate('/login');
+  };
+
+  const handleCreateOwnWorkspace = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    navigate('/signup');
+  };
+
+  const handleResetDemo = async () => {
+    if (isResettingDemo) return;
+    setIsResettingDemo(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/demo/reset`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      if (await handleWorkspaceRemovalIfForbidden(response)) return;
+      if (response.ok) {
+        closeExpandedBug();
+        setIsTeamModalOpen(false);
+        await Promise.all([fetchBugs(), fetchMembers()]);
+        addToast('Demo workspace restored to fresh sample data!', 'success');
+      } else {
+        const errorData = await response.json().catch(() => ({}));
+        addToast(errorData?.message || 'Failed to reset demo workspace.', 'error');
+      }
+    } catch {
+      addToast('Network error while resetting demo workspace.', 'error');
+    } finally {
+      setIsResettingDemo(false);
+    }
   };
 
   const handleWorkspaceRemovalIfForbidden = async (response) => {
@@ -993,6 +1025,35 @@ Based on this information, please:
           </div>
         </div>
       </nav>
+
+      {(user?.isDemo || user?.email === 'demo@squashbugs.app') && (
+        <div className="mb-5 px-4 py-3 rounded-2xl bg-[#F4B976]/15 border border-[#F4B976]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-2.5 text-xs md:text-sm font-medium text-[#5C4A3D]">
+            <Sparkles size={16} className="text-[#EAA962] shrink-0" />
+            <span>
+              <strong className="font-bold">Live Demo Mode</strong> — Feel free to drag cards, test AI tools, or inspect team controls.
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              disabled={isResettingDemo}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-[#E5D4C3] hover:border-[#F4B976] text-[#5C4A3D] text-xs font-bold transition-colors shadow-sm disabled:opacity-60"
+            >
+              <RotateCcw size={13} className={isResettingDemo ? 'animate-spin' : ''} />
+              <span>{isResettingDemo ? 'Resetting...' : 'Reset Demo'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCreateOwnWorkspace}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F4B976] hover:bg-[#EAA962] text-white text-xs font-bold transition-all shadow-sm active:scale-95"
+            >
+              <span>Create Workspace</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Workspace Stats Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">

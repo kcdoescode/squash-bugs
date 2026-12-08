@@ -3,6 +3,11 @@ const Organization = require('../models/Organization');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const {
+  ensureDemoWorkspace,
+  resetDemoWorkspace,
+  DEMO_ADMIN_EMAIL,
+} = require('../utils/demoSeeder');
 
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || 'secret123', { expiresIn: '30d' });
@@ -113,4 +118,41 @@ const login = async (req, res) => {
     }
 }
 
-module.exports = { signup, login };
+const demoLogin = async (req, res) => {
+  try {
+    const { org, adminUser } = await ensureDemoWorkspace();
+
+    return res.json({
+      _id: adminUser.id,
+      name: adminUser.name,
+      email: adminUser.email,
+      organizationId: org._id,
+      organizationName: org.name,
+      inviteCode: org.inviteCode,
+      role: adminUser.role,
+      isDemo: true,
+      token: generateToken(adminUser._id),
+    });
+  } catch (error) {
+    console.error('Demo Login Error:', error);
+    return res.status(500).json({ message: 'Failed to initialize demo workspace' });
+  }
+};
+
+const resetDemo = async (req, res) => {
+  try {
+    if (!req.user || req.user.email !== DEMO_ADMIN_EMAIL) {
+      return res.status(403).json({
+        message: 'Forbidden: Only the demo workspace admin can reset demo data.',
+      });
+    }
+
+    await resetDemoWorkspace();
+    return res.json({ message: 'Demo workspace reset successfully.' });
+  } catch (error) {
+    console.error('Demo Reset Error:', error);
+    return res.status(500).json({ message: 'Failed to reset demo workspace' });
+  }
+};
+
+module.exports = { signup, login, demoLogin, resetDemo };

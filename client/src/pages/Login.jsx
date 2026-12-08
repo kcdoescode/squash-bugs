@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Mail, Lock, ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react';
-import { API_BASE_URL } from '../config/api';
+import { Mail, Lock, ArrowLeft, Eye, EyeOff, Loader2, Sparkles, PlayCircle } from 'lucide-react';
+import { API_BASE_URL, startDemoSession } from '../config/api';
+import DemoVideoModal from '../components/DemoVideoModal';
 
 const theme = {
   bg: "bg-[#FDF8EE]",
@@ -23,6 +24,26 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const [isVideoModalOpen, setIsVideoModalOpen] = useState(false);
+
+  const handleTryDemo = async () => {
+    if (isDemoLoading || isLoading) return;
+    setError('');
+    setIsDemoLoading(true);
+    try {
+      await startDemoSession();
+      navigate('/dashboard');
+    } catch (err) {
+      setError(
+        err?.message && err.message !== 'Failed to fetch'
+          ? err.message
+          : 'Failed to connect to the server.'
+      );
+    } finally {
+      setIsDemoLoading(false);
+    }
+  };
 
   // 2. Handle typing in form inputs
   const handleChange = (e) => {
@@ -150,7 +171,45 @@ export default function Login() {
             Sign Up
           </Link>
         </p>
+
+        <div className="mt-5 flex flex-col items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleTryDemo}
+            disabled={isDemoLoading || isLoading}
+            className={`w-full py-3 px-4 rounded-full bg-white/70 hover:bg-white border-2 ${theme.inputBorder} hover:border-[#F4B976] ${theme.textDark} text-xs md:text-sm font-bold transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
+          >
+            {isDemoLoading ? (
+              <>
+                <Loader2 size={15} className="animate-spin text-[#EAA962]" />
+                <span>Loading Demo...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles size={15} className="text-[#EAA962]" />
+                <span>Just reviewing? Try 1-Click Live Demo</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsVideoModalOpen(true)}
+            className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-transparent hover:bg-white/70 border border-transparent hover:border-[#E5D4C3] ${theme.textLight} hover:text-[#5C4A3D] text-xs font-bold transition-all`}
+          >
+            <PlayCircle size={14} />
+            <span>Watch Demo Video</span>
+          </button>
+        </div>
       </div>
+
+      <DemoVideoModal
+        isOpen={isVideoModalOpen}
+        onClose={() => setIsVideoModalOpen(false)}
+        onTryDemo={handleTryDemo}
+        isDemoLoading={isDemoLoading}
+        demoError={error}
+      />
     </div>
   );
 }
