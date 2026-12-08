@@ -3,24 +3,24 @@ import { CheckCircle2, AlertCircle, Sparkles, Info, X } from 'lucide-react';
 
 const TOAST_STYLES = {
   success: {
-    container: 'bg-white border-green-200 text-[#5C4A3D]',
     icon: CheckCircle2,
-    iconClass: 'text-green-500',
+    iconClass: 'text-emerald-600',
+    dotClass: 'bg-emerald-500',
   },
   error: {
-    container: 'bg-red-50 border-red-200 text-red-700',
     icon: AlertCircle,
-    iconClass: 'text-red-500',
+    iconClass: 'text-red-600',
+    dotClass: 'bg-red-500',
   },
   ai: {
-    container: 'bg-white border-[#F4B976] text-[#5C4A3D]',
     icon: Sparkles,
-    iconClass: 'text-[#F4B976]',
+    iconClass: 'text-[#DFA142]',
+    dotClass: 'bg-[#DFA142]',
   },
   info: {
-    container: 'bg-white border-[#E5D4C3] text-[#5C4A3D]',
     icon: Info,
-    iconClass: 'text-[#A88B6E]',
+    iconClass: 'text-[#DFA142]',
+    dotClass: 'bg-[#DFA142]',
   },
 };
 
@@ -39,17 +39,18 @@ function ToastItem({ toast, onDismiss }) {
     <div
       role="status"
       aria-live="polite"
-      className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border-2 shadow-lg shadow-[#5C4A3D]/10 backdrop-blur-sm transition-all animate-in fade-in slide-in-from-bottom-2 ${variant.container}`}
+      className="pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl bg-white border border-[#E8E3D9] shadow-[0_6px_20px_rgba(26,25,24,0.10)] transition-all"
     >
-      <Icon size={18} className={`shrink-0 ${variant.iconClass}`} />
-      <p className="text-xs md:text-sm font-bold flex-1 leading-snug">
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${variant.dotClass}`} />
+      <Icon size={17} className={`shrink-0 ${variant.iconClass}`} />
+      <p className="text-xs sm:text-sm font-medium text-[#1A1918] flex-1 leading-snug">
         {toast.message}
       </p>
       <button
         type="button"
         onClick={() => onDismiss(toast.id)}
         aria-label="Dismiss notification"
-        className="p-1 rounded-full text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-[#FDF8EE] transition-colors shrink-0"
+        className="p-1 rounded-full text-[#78756E] hover:text-[#1A1918] hover:bg-[#F4F1EA] transition-colors shrink-0"
       >
         <X size={14} />
       </button>
@@ -61,7 +62,7 @@ export default function ToastContainer({ toasts = [], onDismiss }) {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-[90] flex flex-col gap-2.5 max-w-sm w-[calc(100%-2rem)] sm:w-full pointer-events-none">
+    <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 z-[90] flex flex-col gap-2.5 sm:max-w-sm pointer-events-none">
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />
       ))}

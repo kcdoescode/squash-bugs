@@ -1,21 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck, AlertTriangle, Loader2, RotateCcw } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Upload, Users, ArrowUpDown, UserCheck, AlertTriangle, Loader2, RotateCcw } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
 import TeamModal from '../components/TeamModal';
 import ToastContainer from '../components/ToastContainer';
 import ConfirmModal from '../components/ConfirmModal';
 import SquashConfetti from '../components/SquashConfetti';
-
-const theme = {
-  bg: "bg-[#FDF8EE]",
-  textDark: "text-[#5C4A3D]",
-  textLight: "text-[#A88B6E]",
-  primary: "bg-[#F4B976]",
-  primaryHover: "hover:bg-[#EAA962]",
-  cardBg: "bg-white/60",
-  inputBorder: "border-[#E5D4C3]",
-};
 
 const PRIORITY_RANK = {
   Critical: 4,
@@ -29,19 +19,19 @@ const EXTERNAL_AI_PROVIDERS = [
     name: 'ChatGPT',
     url: 'https://chatgpt.com/',
     icon: MessageSquare,
-    hoverClass: 'hover:border-green-400 hover:text-green-600',
+    iconClass: 'text-emerald-600',
   },
   {
     name: 'Gemini',
     url: 'https://gemini.google.com/',
     icon: Sparkles,
-    hoverClass: 'hover:border-blue-400 hover:text-blue-600',
+    iconClass: 'text-blue-600',
   },
   {
     name: 'Claude',
     url: 'https://claude.ai/new',
     icon: Bot,
-    hoverClass: 'hover:border-orange-400 hover:text-orange-600',
+    iconClass: 'text-orange-600',
   },
 ];
 
@@ -57,24 +47,40 @@ const isWorkspaceRemovalError = (status, data) =>
   typeof data?.message === 'string' &&
   data.message.toLowerCase().includes('no longer a member');
 
+const PRIORITY_BADGE_STYLES = {
+  Critical: 'bg-red-50 text-red-700 border border-red-200/80',
+  High: 'bg-amber-50 text-amber-700 border border-amber-200/80',
+  Medium: 'bg-[#F4F1EA] text-[#57534E] border border-[#E8E3D9]',
+  Low: 'bg-[#F9F7F3] text-[#8C8982] border border-[#E8E3D9]',
+};
+
+const STATUS_BADGE_STYLES = {
+  'To Do': 'bg-[#F4F1EA] text-[#57534E] border border-[#E8E3D9]',
+  'In Progress': 'bg-[#FDF6E9] text-[#9A6B22] border border-[#EED9B3]',
+  Squashed: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+};
+
 const BugAssigneePill = ({ assignee }) => (
   <span
-    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDF8EE] border border-[#E5D4C3] text-[#5C4A3D] text-[10px] font-bold max-w-[130px]"
+    className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full bg-[#F4F1EA] border border-[#E8E3D9] text-[#1A1918] text-[11px] font-medium max-w-[115px]"
     title={`Assigned to ${assignee.name}`}
   >
-    <span className="w-4 h-4 rounded-full bg-[#F4B976] text-white flex items-center justify-center text-[9px] font-bold shrink-0">
+    <span className="w-4 h-4 rounded-full bg-[#1A1918] text-white flex items-center justify-center text-[9px] font-semibold shrink-0">
       {getInitials(assignee.name)}
     </span>
     <span className="truncate">{assignee.name}</span>
   </span>
 );
 
-const BugCardTags = ({ tags, isTagging, badgeClassName, wrapperClassName = '' }) => {
+const BugCardTags = ({ tags, isTagging, wrapperClassName = '' }) => {
   if (tags && tags.length > 0) {
     return (
-      <div className={`flex flex-wrap gap-1 mb-2 ${wrapperClassName}`.trim()}>
+      <div className={`flex flex-wrap gap-1.5 mb-2.5 ${wrapperClassName}`.trim()}>
         {tags.map((tag, idx) => (
-          <span key={idx} className={badgeClassName}>
+          <span
+            key={idx}
+            className="text-[10px] font-medium px-2 py-0.5 bg-[#F4F1EA] text-[#57534E] border border-[#E8E3D9]/70 rounded-md"
+          >
             {tag}
           </span>
         ))}
@@ -84,8 +90,8 @@ const BugCardTags = ({ tags, isTagging, badgeClassName, wrapperClassName = '' })
 
   if (isTagging) {
     return (
-      <div className="flex flex-wrap gap-1 mb-2">
-        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 bg-purple-50 text-purple-600 border border-purple-200 rounded-md uppercase tracking-wider animate-pulse">
+      <div className="flex flex-wrap gap-1.5 mb-2.5">
+        <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 bg-[#FDF6E9] text-[#9A6B22] border border-[#EED9B3] rounded-md animate-pulse">
           <Sparkles size={10} />
           <span>AI tagging...</span>
         </span>
@@ -99,15 +105,15 @@ const BugCardTags = ({ tags, isTagging, badgeClassName, wrapperClassName = '' })
 const EmptyColumnState = ({ hasActiveFilters, hasAnyBugs, onClearFilters, icon: Icon, message }) => {
   if (hasActiveFilters && hasAnyBugs) {
     return (
-      <div className="flex-grow flex flex-col items-center justify-center text-center p-6">
-        <div className="w-14 h-14 mb-3 rounded-full bg-white border border-[#E5D4C3] flex items-center justify-center shadow-sm">
-          <Search size={24} className="text-[#A88B6E]" />
+      <div className="flex-grow flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-white/70 border border-dashed border-[#D6D0C4] min-h-[180px]">
+        <div className="w-11 h-11 mb-2.5 rounded-full bg-[#F4F1EA] border border-[#E8E3D9] flex items-center justify-center">
+          <Search size={18} className="text-[#78756E]" />
         </div>
-        <p className="text-sm font-bold text-[#5C4A3D] mb-1.5">No matching bugs</p>
+        <p className="text-sm font-semibold text-[#1A1918] mb-1">No matching bugs</p>
         <button
           type="button"
           onClick={onClearFilters}
-          className="text-xs font-bold text-[#F4B976] hover:text-[#5C4A3D] underline underline-offset-4 transition-colors"
+          className="text-xs font-semibold text-[#1A1918] underline decoration-[#DFA142] decoration-2 underline-offset-4 hover:text-[#78756E] transition-colors cursor-pointer"
         >
           Clear filters
         </button>
@@ -116,11 +122,11 @@ const EmptyColumnState = ({ hasActiveFilters, hasAnyBugs, onClearFilters, icon: 
   }
 
   return (
-    <div className="flex-grow flex flex-col items-center justify-center text-center p-6 opacity-75">
-      <div className="w-14 h-14 mb-3 rounded-full bg-white/80 border border-[#E5D4C3] flex items-center justify-center">
-        <Icon size={26} className="text-[#A88B6E]" />
+    <div className="flex-grow flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-white/70 border border-dashed border-[#D6D0C4] min-h-[180px]">
+      <div className="w-11 h-11 mb-2.5 rounded-full bg-[#F4F1EA] border border-[#E8E3D9] flex items-center justify-center">
+        <Icon size={18} className="text-[#8C8982]" />
       </div>
-      <p className="text-xs md:text-sm font-bold text-[#A88B6E]">{message}</p>
+      <p className="text-xs sm:text-sm font-medium text-[#78756E]">{message}</p>
     </div>
   );
 };
@@ -170,6 +176,7 @@ export default function Dashboard() {
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
   
   const [aiTab, setAiTab] = useState('solution');
+  const [mobileModalTab, setMobileModalTab] = useState('details');
   const [generatedPrompt, setGeneratedPrompt] = useState('');
   const [promptCopied, setPromptCopied] = useState(false);
   const [launchedProvider, setLaunchedProvider] = useState('');
@@ -216,6 +223,7 @@ export default function Dashboard() {
   const [assignedToMe, setAssignedToMe] = useState(false);
   const [sortBy, setSortBy] = useState('newest');
   const [draggingBugId, setDraggingBugId] = useState(null);
+  const [mobileActiveColumn, setMobileActiveColumn] = useState('To Do');
 
   const handleLogout = () => {
     localStorage.removeItem('token');
@@ -356,21 +364,21 @@ export default function Dashboard() {
       }
   };
 
-  const resetDuplicateCheck = () => {
+  const resetDuplicateCheck = useCallback(() => {
       setDuplicates([]);
       setHasCheckedDuplicates(false);
       setDuplicateCheckError('');
-  };
+  }, []);
 
   const openNewBugModal = () => {
       resetDuplicateCheck();
       setIsNewBugModalOpen(true);
   };
 
-  const closeNewBugModal = () => {
+  const closeNewBugModal = useCallback(() => {
       setIsNewBugModalOpen(false);
       resetDuplicateCheck();
-  };
+  }, [resetDuplicateCheck]);
 
   const handleCheckDuplicates = async () => {
       if ((!newBug.title.trim() && !newBug.description.trim()) || isCheckingDuplicates) return;
@@ -858,6 +866,7 @@ Based on this information, please:
       setLaunchedProvider('');
       setAiSolution('');
       setAiTab('solution');
+      setMobileModalTab('details');
       setIsEditingBug(false);
       setAiSavedToComments(false);
       setIsSavingAiComment(false);
@@ -865,6 +874,17 @@ Based on this information, please:
       setIsSummarizing(false);
       setSummaryError('');
   }, []);
+
+  useEffect(() => {
+      if (!isNewBugModalOpen) return undefined;
+      const handleKeyDown = (e) => {
+          if (e.key === 'Escape') {
+              closeNewBugModal();
+          }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isNewBugModalOpen, closeNewBugModal]);
 
   useEffect(() => {
       if (!selectedBug || bugToDelete) return undefined;
@@ -884,6 +904,7 @@ Based on this information, please:
       setLaunchedProvider('');
       setAiSolution('');
       setAiTab('solution');
+      setMobileModalTab('details');
       setIsEditingBug(false);
       setAiSavedToComments(false);
       setIsSavingAiComment(false);
@@ -966,649 +987,839 @@ Based on this information, please:
   const squashRate =
     totalBugsCount > 0 ? Math.round((squashedCount / totalBugsCount) * 100) : 0;
 
+  const kanbanColumns = [
+    {
+      status: 'To Do',
+      bugs: todoBugs,
+      dotClass: 'bg-[#8C8982]',
+      emptyIcon: CheckCircle2,
+      emptyMessage: 'All clear! No bugs waiting.',
+      skeletonCount: 2,
+      quickAction: { nextStatus: 'In Progress', label: 'In Progress' },
+      isSquashed: false,
+    },
+    {
+      status: 'In Progress',
+      bugs: inProgressBugs,
+      dotClass: 'bg-[#DFA142]',
+      emptyIcon: BugIcon,
+      emptyMessage: 'Nothing in progress right now.',
+      skeletonCount: 1,
+      quickAction: { nextStatus: 'Squashed', label: 'Squash' },
+      isSquashed: false,
+    },
+    {
+      status: 'Squashed',
+      bugs: squashedBugs,
+      dotClass: 'bg-[#16A34A]',
+      emptyIcon: Sparkles,
+      emptyMessage: 'No squashed bugs yet — time to squash one!',
+      skeletonCount: 1,
+      quickAction: null,
+      isSquashed: true,
+    },
+  ];
+
   const SkeletonCard = () => (
-      <div className="bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] animate-pulse flex flex-col h-32">
-          <div className="flex justify-between items-start mb-2">
-              <div className="h-5 bg-gray-200 rounded-full w-16"></div>
-          </div>
-          <div className="h-4 bg-gray-200 rounded w-3/4 mb-2"></div>
-          <div className="h-4 bg-gray-200 rounded w-1/2"></div>
-          <div className="mt-auto flex gap-2">
-              <div className="h-4 bg-gray-200 rounded w-12"></div>
-              <div className="h-4 bg-gray-200 rounded w-12"></div>
-          </div>
+    <div className="bg-white p-4 rounded-2xl border border-[#E8E3D9] shadow-[0_1px_2px_rgba(26,25,24,0.03)] animate-pulse flex flex-col h-32">
+      <div className="flex justify-between items-start mb-3">
+        <div className="h-5 bg-[#EFECE4] rounded-full w-16" />
+        <div className="h-3.5 bg-[#EFECE4] rounded w-12" />
       </div>
+      <div className="h-4 bg-[#EFECE4] rounded w-3/4 mb-2" />
+      <div className="h-4 bg-[#EFECE4] rounded w-1/2" />
+      <div className="mt-auto flex items-center justify-between pt-3 border-t border-[#F4F1EA]">
+        <div className="h-3.5 bg-[#EFECE4] rounded w-20" />
+        <div className="h-4 bg-[#EFECE4] rounded-full w-14" />
+      </div>
+    </div>
   );
 
   return (
-    <div className={`min-h-screen ${theme.bg} font-sans p-4 md:p-6 relative`}>
-      <nav className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-        <div className="flex items-center gap-3">
-          <div className={`p-2 rounded-full ${theme.primary} text-white`}>
-            <Disc size={24} />
-          </div>
-          <div>
-            <h1 className={`text-2xl font-bold ${theme.textDark}`}>Squash Bugs</h1>
-            {user?.organizationName && (
-               <p className={`text-xs font-bold uppercase tracking-wider ${theme.textLight}`}>{user.organizationName}</p>
-            )}
-          </div>
-        </div>
-        
-        <div className="flex flex-wrap items-center gap-2 md:gap-4 w-full md:w-auto justify-between md:justify-end">
-          {user?.role === 'Admin' && user?.inviteCode && (
-            <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-full shadow-sm border border-[#E5D4C3] flex-1 md:flex-none justify-center">
-               <span className={`text-xs font-bold ${theme.textLight}`}>INVITE CODE:</span>
-               <span className={`font-mono font-bold ${theme.textDark} tracking-widest`}>{user.inviteCode}</span>
-               <button onClick={copyInviteCode} className={`p-1 rounded-md hover:bg-gray-100 transition-colors ${copied ? 'text-green-500' : theme.textLight}`}>
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-               </button>
+    <div className="min-h-screen bg-[#F4F1EA] text-[#1A1918] font-sans relative">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
+        <nav className="flex items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#1A1918] text-[#DFA142] flex items-center justify-center shrink-0">
+              <Disc size={20} />
             </div>
-          )}
-          <div className="flex items-center gap-2 md:gap-4">
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#1A1918] leading-none">
+                Squash Bugs
+              </h1>
+              {user?.organizationName && (
+                <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#78756E] truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] shrink-0" />
+                  <span className="truncate">{user.organizationName}</span>
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {user?.role === 'Admin' && user?.inviteCode && (
+              <div className="hidden sm:flex items-center gap-2 bg-white px-3 py-1.5 rounded-full border border-[#E8E3D9] shadow-[0_1px_2px_rgba(26,25,24,0.03)]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982]">
+                  Invite
+                </span>
+                <span className="font-mono text-xs font-semibold text-[#1A1918] tracking-widest">
+                  {user.inviteCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={copyInviteCode}
+                  aria-label="Copy invite code"
+                  className={`p-1 rounded-full hover:bg-[#F4F1EA] transition-colors cursor-pointer ${
+                    copied ? 'text-[#16A34A]' : 'text-[#78756E] hover:text-[#1A1918]'
+                  }`}
+                >
+                  {copied ? <Check size={13} /> : <Copy size={13} />}
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setIsTeamModalOpen(true)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full bg-white border-2 border-[#E5D4C3] ${theme.textDark} hover:border-[#F4B976] transition-colors font-bold text-sm shadow-sm`}
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 rounded-full bg-white border border-[#E8E3D9] hover:border-[#1A1918]/30 text-[#1A1918] text-xs sm:text-sm font-medium shadow-[0_1px_2px_rgba(26,25,24,0.03)] transition-colors cursor-pointer"
             >
-              <Users size={16} className="text-[#F4B976]" />
-              <span>Team ({members.length})</span>
+              <Users size={15} className="text-[#78756E]" />
+              <span>Team</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-[#F4F1EA] text-[#57534E] text-[11px] font-semibold tabular-nums">
+                {members.length}
+              </span>
             </button>
-            <span className={`font-medium ${theme.textDark} hidden md:inline`}>Hi, {user.name}</span>
-            <button 
+
+            <div className="hidden md:inline-flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-full bg-white border border-[#E8E3D9]">
+              <span className="w-6 h-6 rounded-full bg-[#1A1918] text-white flex items-center justify-center text-[10px] font-semibold shrink-0">
+                {getInitials(user?.name)}
+              </span>
+              <span className="text-xs font-medium text-[#1A1918] max-w-[120px] truncate">
+                {user?.name}
+              </span>
+            </div>
+
+            <button
+              type="button"
               onClick={handleLogout}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full border-2 border-[#E5D4C3] ${theme.textDark} hover:bg-white transition-colors`}
+              aria-label="Logout"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full bg-white border border-[#E8E3D9] hover:border-[#1A1918]/30 hover:bg-[#F9F7F3] text-[#1A1918] text-xs sm:text-sm font-medium shadow-[0_1px_2px_rgba(26,25,24,0.03)] transition-colors cursor-pointer"
             >
-              <LogOut size={16} />
+              <LogOut size={15} className="text-[#78756E]" />
               <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
-        </div>
-      </nav>
+        </nav>
 
-      {(user?.isDemo || user?.email === 'demo@squashbugs.app') && (
-        <div className="mb-5 px-4 py-3 rounded-2xl bg-[#F4B976]/15 border border-[#F4B976]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-          <div className="flex items-center gap-2.5 text-xs md:text-sm font-medium text-[#5C4A3D]">
-            <Sparkles size={16} className="text-[#EAA962] shrink-0" />
-            <span>
-              <strong className="font-bold">Live Demo Mode</strong> — Feel free to drag cards, test AI tools, or inspect team controls.
-            </span>
+        {(user?.isDemo || user?.email === 'demo@squashbugs.app') && (
+          <div className="mb-5 px-4 py-3 rounded-2xl bg-[#FDF6E9] border border-[#EED9B3] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-[#57534E]">
+              <Sparkles size={16} className="text-[#DFA142] shrink-0 mt-0.5 sm:mt-0" />
+              <span>
+                <strong className="font-semibold text-[#1A1918]">Live Demo Mode</strong> — Feel free to drag cards, test AI tools, or inspect team controls.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={handleResetDemo}
+                disabled={isResettingDemo}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-[#E8E3D9] hover:border-[#1A1918]/30 text-[#1A1918] text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                <RotateCcw size={13} className={isResettingDemo ? 'animate-spin' : ''} />
+                <span>{isResettingDemo ? 'Resetting...' : 'Reset Demo'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateOwnWorkspace}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white text-xs font-semibold transition-colors active:scale-[0.98] cursor-pointer"
+              >
+                <span>Create Workspace</span>
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleResetDemo}
-              disabled={isResettingDemo}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-[#E5D4C3] hover:border-[#F4B976] text-[#5C4A3D] text-xs font-bold transition-colors shadow-sm disabled:opacity-60"
-            >
-              <RotateCcw size={13} className={isResettingDemo ? 'animate-spin' : ''} />
-              <span>{isResettingDemo ? 'Resetting...' : 'Reset Demo'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCreateOwnWorkspace}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F4B976] hover:bg-[#EAA962] text-white text-xs font-bold transition-all shadow-sm active:scale-95"
-            >
-              <span>Create Workspace</span>
-            </button>
-          </div>
-        </div>
-      )}
+        )}
 
-      {/* Workspace Stats Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <div className="bg-white/80 px-4 py-3 rounded-2xl border border-[#E5D4C3] shadow-sm flex items-center justify-between gap-3">
-          <div>
-            <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.textLight}`}>
-              Total Bugs
-            </p>
-            <p className={`text-xl md:text-2xl font-bold ${theme.textDark} leading-tight mt-0.5`}>
-              {totalBugsCount}
-            </p>
+        {/* Workspace Stats Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+          <div className="bg-white rounded-2xl border border-[#E8E3D9] p-4 shadow-[0_1px_2px_rgba(26,25,24,0.03)] flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982]">
+                Total Bugs
+              </p>
+              <p className="text-2xl sm:text-[28px] font-bold tracking-tight text-[#1A1918] leading-tight mt-1 tabular-nums">
+                {totalBugsCount}
+              </p>
+            </div>
+            <div className="w-8 h-8 rounded-full bg-[#F4F1EA] text-[#78756E] flex items-center justify-center shrink-0">
+              <Disc size={15} />
+            </div>
           </div>
-          <div className="p-2.5 rounded-xl bg-[#FDF8EE] border border-[#E5D4C3] text-[#F4B976]">
-            <Disc size={18} />
-          </div>
-        </div>
 
-        <div className="bg-white/80 px-4 py-3 rounded-2xl border border-[#E5D4C3] shadow-sm flex items-center justify-between gap-3">
-          <div>
-            <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.textLight}`}>
-              In Progress
-            </p>
-            <p className={`text-xl md:text-2xl font-bold ${theme.textDark} leading-tight mt-0.5`}>
-              {inProgressCount}
-            </p>
+          <div className="bg-white rounded-2xl border border-[#E8E3D9] p-4 shadow-[0_1px_2px_rgba(26,25,24,0.03)] flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982]">
+                In Progress
+              </p>
+              <p className="text-2xl sm:text-[28px] font-bold tracking-tight text-[#1A1918] leading-tight mt-1 tabular-nums">
+                {inProgressCount}
+              </p>
+            </div>
+            <div className="w-8 h-8 rounded-full bg-[#FDF6E9] text-[#9A6B22] flex items-center justify-center shrink-0">
+              <BugIcon size={15} />
+            </div>
           </div>
-          <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-100 text-blue-500">
-            <BugIcon size={18} />
-          </div>
-        </div>
 
-        <div
-          className={`px-4 py-3 rounded-2xl border shadow-sm flex items-center justify-between gap-3 transition-colors ${
-            criticalOpenCount > 0
-              ? 'bg-rose-50/90 border-rose-200'
-              : 'bg-white/80 border-[#E5D4C3]'
-          }`}
-        >
-          <div>
-            <p
-              className={`text-[10px] font-bold uppercase tracking-wider ${
-                criticalOpenCount > 0 ? 'text-rose-600' : theme.textLight
-              }`}
-            >
-              Critical Open
-            </p>
-            <p
-              className={`text-xl md:text-2xl font-bold leading-tight mt-0.5 ${
-                criticalOpenCount > 0 ? 'text-rose-700' : theme.textDark
-              }`}
-            >
-              {criticalOpenCount}
-            </p>
-          </div>
           <div
-            className={`p-2.5 rounded-xl border ${
-              criticalOpenCount > 0
-                ? 'bg-rose-100 border-rose-200 text-rose-600'
-                : 'bg-[#FDF8EE] border-[#E5D4C3] text-[#A88B6E]'
+            className={`bg-white rounded-2xl border p-4 shadow-[0_1px_2px_rgba(26,25,24,0.03)] flex items-start justify-between gap-3 transition-colors ${
+              criticalOpenCount > 0 ? 'border-red-200' : 'border-[#E8E3D9]'
             }`}
           >
-            <AlertTriangle size={18} />
-          </div>
-        </div>
-
-        <div className="bg-white/80 px-4 py-3 rounded-2xl border border-[#E5D4C3] shadow-sm flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
             <div>
-              <p className={`text-[10px] font-bold uppercase tracking-wider ${theme.textLight}`}>
-                Squash Rate
+              <p
+                className={`text-[11px] font-semibold uppercase tracking-wider ${
+                  criticalOpenCount > 0 ? 'text-red-700' : 'text-[#8C8982]'
+                }`}
+              >
+                Critical Open
               </p>
-              <p className={`text-xl md:text-2xl font-bold ${theme.textDark} leading-tight mt-0.5`}>
-                {squashRate}%
+              <p
+                className={`text-2xl sm:text-[28px] font-bold tracking-tight leading-tight mt-1 tabular-nums ${
+                  criticalOpenCount > 0 ? 'text-red-700' : 'text-[#1A1918]'
+                }`}
+              >
+                {criticalOpenCount}
               </p>
             </div>
-            <div className="p-2.5 rounded-xl bg-green-50 border border-green-200 text-green-600">
-              <CheckCircle2 size={18} />
-            </div>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold shrink-0 border ${
+                criticalOpenCount > 0
+                  ? 'bg-red-50 text-red-700 border-red-200/80'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+              }`}
+            >
+              {criticalOpenCount > 0 ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
+              <span className="hidden sm:inline">{criticalOpenCount > 0 ? 'Alert' : 'Clear'}</span>
+            </span>
           </div>
-          <div className="w-full h-1.5 rounded-full bg-[#E5D4C3]/50 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-green-500 transition-all duration-500 ease-out"
-              style={{ width: `${squashRate}%` }}
-            />
+
+          <div className="bg-white rounded-2xl border border-[#E8E3D9] p-4 shadow-[0_1px_2px_rgba(26,25,24,0.03)] flex flex-col justify-between gap-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982]">
+                  Squash Rate
+                </p>
+                <p className="text-2xl sm:text-[28px] font-bold tracking-tight text-[#1A1918] leading-tight mt-1 tabular-nums">
+                  {squashRate}%
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold tabular-nums shrink-0">
+                <CheckCircle2 size={12} />
+                <span>{squashedCount}/{totalBugsCount}</span>
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-[#EFECE4] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#16A34A] transition-all duration-500 ease-out"
+                style={{ width: `${squashRate}%` }}
+              />
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center mb-6 gap-3">
-        <div className="flex-1 flex flex-wrap items-center gap-3 w-full">
-           <div className="relative flex-1 min-w-[220px] sm:max-w-xs">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <Search className={theme.textLight} size={18} />
+        {/* Search & Filter Toolbar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-5">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+            <div className="relative w-full sm:w-64 lg:w-72 shrink-0">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                <Search className="text-[#8C8982]" size={16} />
               </div>
-              <input 
-                type="text" 
-                placeholder="Search bugs by title, description, or ID..." 
+              <input
+                type="text"
+                placeholder="Search bugs by title, description, or ID..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className={`w-full pl-11 pr-4 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm transition-colors`}
+                className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#E8E3D9] rounded-full focus:outline-none focus:border-[#1A1918] text-[#1A1918] placeholder-[#8C8982] text-sm transition-colors shadow-[0_1px_2px_rgba(26,25,24,0.03)]"
               />
-           </div>
-           <div className="relative min-w-[145px] flex-1 sm:flex-none">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <Filter className={theme.textLight} size={16} />
-              </div>
-              <select
-                value={selectedTag}
-                onChange={(e) => setSelectedTag(e.target.value)}
-                aria-label="Filter by tag"
-                className={`w-full pl-10 pr-8 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm appearance-none transition-colors cursor-pointer`}
-              >
-                <option value="">All Tags</option>
-                {allTags.map(tag => (
-                  <option key={tag} value={tag}>{tag}</option>
-                ))}
-              </select>
-           </div>
-           <div className="relative min-w-[150px] flex-1 sm:flex-none">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <Filter className={theme.textLight} size={16} />
-              </div>
-              <select
-                value={selectedPriority}
-                onChange={(e) => setSelectedPriority(e.target.value)}
-                aria-label="Filter by priority"
-                className={`w-full pl-10 pr-8 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm appearance-none transition-colors cursor-pointer`}
-              >
-                <option value="">All Priorities</option>
-                <option value="Critical">Critical</option>
-                <option value="High">High</option>
-                <option value="Medium">Medium</option>
-                <option value="Low">Low</option>
-              </select>
-           </div>
-           <div className="relative min-w-[160px] flex-1 sm:flex-none">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <ArrowUpDown className={theme.textLight} size={16} />
-              </div>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                aria-label="Sort bugs"
-                className={`w-full pl-10 pr-8 py-2.5 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm appearance-none transition-colors cursor-pointer`}
-              >
-                <option value="newest">Newest First</option>
-                <option value="oldest">Oldest First</option>
-                <option value="priority">Highest Priority</option>
-              </select>
-           </div>
-           <button
-             type="button"
-             onClick={() => setAssignedToMe((prev) => !prev)}
-             aria-pressed={assignedToMe}
-             className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border-2 text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
-               assignedToMe
-                 ? 'bg-[#F4B976] text-white border-[#F4B976] shadow-sm'
-                 : `bg-white ${theme.textDark} ${theme.inputBorder} hover:border-[#F4B976]`
-             }`}
-           >
-             <UserCheck size={16} />
-             <span>Assigned to Me</span>
-           </button>
-           {hasActiveFilters && (
-             <button
-               type="button"
-               onClick={clearFilters}
-               className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full bg-white/80 border-2 ${theme.inputBorder} ${theme.textLight} hover:text-[#5C4A3D] hover:bg-white text-xs font-bold transition-colors whitespace-nowrap`}
-             >
-               <X size={14} />
-               <span>Clear Filters</span>
-             </button>
-           )}
-        </div>
-
-        <button 
-          onClick={openNewBugModal}
-          className={`flex items-center justify-center w-full lg:w-auto gap-2 px-6 py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 whitespace-nowrap`}
-        >
-          <Plus size={20} />
-          New Bug
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        <div 
-          className={`flex flex-col gap-4 p-4 rounded-[2rem] ${theme.cardBg} border border-white/50 h-[70vh] overflow-y-auto shadow-sm`}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-              if (draggingBugId) handleUpdateStatus(draggingBugId, 'To Do', null);
-          }}
-        >
-          <h3 className={`font-bold ${theme.textDark} flex items-center gap-2 px-2`}>
-            <CircleDashed size={18} className="text-[#A88B6E]" /> To Do ({todoBugs.length})
-          </h3>
-          {isFetching ? (
-              <><SkeletonCard /><SkeletonCard /></>
-          ) : todoBugs.length === 0 ? (
-              <EmptyColumnState
-                hasActiveFilters={hasActiveFilters}
-                hasAnyBugs={bugs.length > 0}
-                onClearFilters={clearFilters}
-                icon={CheckCircle2}
-                message="All clear! No bugs waiting."
-              />
-          ) : todoBugs.map(bug => (
-            <div 
-                key={bug._id} 
-                draggable
-                onDragStart={() => setDraggingBugId(bug._id)}
-                onDragEnd={() => setDraggingBugId(null)}
-                onClick={() => openExpandedBug(bug)}
-                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] cursor-pointer hover:-translate-y-1 hover:shadow-md transition-all duration-200 group flex flex-col ${draggingBugId === bug._id ? 'opacity-50 scale-95' : ''} ${bug.priority === 'Critical' ? 'border-l-4 border-l-red-400' : bug.priority === 'High' ? 'border-l-4 border-l-orange-400' : bug.priority === 'Medium' ? 'border-l-4 border-l-yellow-400' : 'border-l-4 border-l-gray-300'}`}
-            >
-              <div className="flex justify-between items-start mb-2">
-                <span className={`text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider ${bug.priority === 'Critical' ? 'bg-red-100 text-red-600' : bug.priority === 'High' ? 'bg-orange-100 text-orange-600' : 'bg-gray-100 text-gray-600'}`}>
-                    {bug.priority}
-                </span>
-                <span className="text-[10px] font-bold text-gray-400 flex items-center gap-1"><Clock size={10} /> {timeAgo(bug.createdAt)}</span>
-              </div>
-              <h4 className={`font-bold ${theme.textDark} mb-1`}>{bug.title}</h4>
-              <div className="mt-auto pt-3">
-                  <BugCardTags
-                    tags={bug.tags}
-                    isTagging={taggingBugIds.includes(bug._id)}
-                    badgeClassName="text-[10px] font-bold px-2 py-0.5 bg-purple-100 text-purple-600 rounded-md uppercase tracking-wider"
-                  />
-                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-100">
-                      <div className="flex items-center gap-2 min-w-0">
-                          {bug.createdBy && (
-                              <div className="flex items-center gap-1.5 text-[#A88B6E] min-w-0">
-                                  <UserIcon size={12} className="shrink-0" />
-                                  <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                              </div>
-                          )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                          {bug.assignedTo && <BugAssigneePill assignee={bug.assignedTo} />}
-                          {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
-                      </div>
-                  </div>
-              </div>
             </div>
-          ))}
+
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0 flex-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => setAssignedToMe((prev) => !prev)}
+                aria-pressed={assignedToMe}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  assignedToMe
+                    ? 'bg-[#1A1918] text-white border-[#1A1918]'
+                    : 'bg-white text-[#57534E] border-[#E8E3D9] hover:border-[#1A1918]/30 hover:text-[#1A1918]'
+                }`}
+              >
+                <UserCheck size={14} />
+                <span>Assigned to Me</span>
+              </button>
+
+              <div className="relative shrink-0">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <Filter className="text-[#8C8982]" size={13} />
+                </div>
+                <select
+                  value={selectedTag}
+                  onChange={(e) => setSelectedTag(e.target.value)}
+                  aria-label="Filter by tag"
+                  className="pl-8 pr-7 py-2 bg-white border border-[#E8E3D9] hover:border-[#1A1918]/30 rounded-full focus:outline-none focus:border-[#1A1918] text-[#1A1918] text-xs sm:text-sm font-medium transition-colors cursor-pointer"
+                >
+                  <option value="">All Tags</option>
+                  {allTags.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="relative shrink-0">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <Filter className="text-[#8C8982]" size={13} />
+                </div>
+                <select
+                  value={selectedPriority}
+                  onChange={(e) => setSelectedPriority(e.target.value)}
+                  aria-label="Filter by priority"
+                  className="pl-8 pr-7 py-2 bg-white border border-[#E8E3D9] hover:border-[#1A1918]/30 rounded-full focus:outline-none focus:border-[#1A1918] text-[#1A1918] text-xs sm:text-sm font-medium transition-colors cursor-pointer"
+                >
+                  <option value="">All Priorities</option>
+                  <option value="Critical">Critical</option>
+                  <option value="High">High</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Low">Low</option>
+                </select>
+              </div>
+
+              <div className="relative shrink-0">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <ArrowUpDown className="text-[#8C8982]" size={13} />
+                </div>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  aria-label="Sort bugs"
+                  className="pl-8 pr-7 py-2 bg-white border border-[#E8E3D9] hover:border-[#1A1918]/30 rounded-full focus:outline-none focus:border-[#1A1918] text-[#1A1918] text-xs sm:text-sm font-medium transition-colors cursor-pointer"
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                  <option value="priority">Highest Priority</option>
+                </select>
+              </div>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-full bg-white border border-[#E8E3D9] hover:border-[#1A1918]/30 text-[#57534E] hover:text-[#1A1918] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <X size={13} />
+                  <span>Clear</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={openNewBugModal}
+            className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#DFA142] hover:bg-[#CF9235] text-[#1A1918] text-sm font-semibold transition-colors shadow-[0_1px_2px_rgba(26,25,24,0.06)] active:scale-[0.98] whitespace-nowrap cursor-pointer"
+          >
+            <Plus size={17} strokeWidth={2.5} />
+            <span>New Bug</span>
+          </button>
         </div>
 
-        <div 
-           className={`flex flex-col gap-4 p-4 rounded-[2rem] ${theme.cardBg} border border-white/50 h-[70vh] overflow-y-auto shadow-sm`}
-           onDragOver={(e) => e.preventDefault()}
-           onDrop={(e) => {
-              if (draggingBugId) handleUpdateStatus(draggingBugId, 'In Progress', null);
-           }}
+        {/* Mobile Segmented Column Switcher */}
+        <div
+          className="lg:hidden grid grid-cols-3 p-1 bg-white border border-[#E8E3D9] rounded-full mb-4 shadow-[0_1px_2px_rgba(26,25,24,0.03)]"
+          role="tablist"
+          aria-label="Bug status columns"
         >
-          <h3 className={`font-bold ${theme.textDark} flex items-center gap-2 px-2`}>
-            <BugIcon size={18} className="text-blue-400" /> In Progress ({inProgressBugs.length})
-          </h3>
-          {isFetching ? (
-              <SkeletonCard />
-          ) : inProgressBugs.length === 0 ? (
-              <EmptyColumnState
-                hasActiveFilters={hasActiveFilters}
-                hasAnyBugs={bugs.length > 0}
-                onClearFilters={clearFilters}
-                icon={BugIcon}
-                message="Nothing in progress right now."
-              />
-          ) : inProgressBugs.map(bug => (
-             <div 
-                key={bug._id} 
-                draggable
-                onDragStart={() => setDraggingBugId(bug._id)}
-                onDragEnd={() => setDraggingBugId(null)}
-                onClick={() => openExpandedBug(bug)}
-                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] cursor-pointer hover:-translate-y-1 hover:shadow-md transition-all duration-200 group flex flex-col ${draggingBugId === bug._id ? 'opacity-50 scale-95' : ''} ${bug.priority === 'Critical' ? 'border-l-4 border-l-red-400' : bug.priority === 'High' ? 'border-l-4 border-l-orange-400' : bug.priority === 'Medium' ? 'border-l-4 border-l-yellow-400' : 'border-l-4 border-l-gray-300'}`}
-             >
-             <div className="flex justify-between items-start mb-2">
-               <span className={`text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider ${bug.priority === 'Critical' ? 'bg-red-100 text-red-600' : bug.priority === 'High' ? 'bg-orange-100 text-orange-600' : 'bg-gray-100 text-gray-600'}`}>
-                    {bug.priority}
+          {kanbanColumns.map((col) => {
+            const isActive = mobileActiveColumn === col.status;
+            return (
+              <button
+                key={col.status}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setMobileActiveColumn(col.status)}
+                className={`py-2 px-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-[#1A1918] text-white'
+                    : 'text-[#57534E] hover:text-[#1A1918]'
+                }`}
+              >
+                <span className="truncate">{col.status}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${
+                    isActive
+                      ? 'bg-white/15 text-white'
+                      : 'bg-[#F4F1EA] text-[#57534E]'
+                  }`}
+                >
+                  {col.bugs.length}
                 </span>
-               <span className="text-[10px] font-bold text-gray-400 flex items-center gap-1"><Clock size={10} /> {timeAgo(bug.createdAt)}</span>
-             </div>
-             <h4 className={`font-bold ${theme.textDark} mb-1`}>{bug.title}</h4>
-              <div className="mt-auto pt-3">
-                  <BugCardTags
-                    tags={bug.tags}
-                    isTagging={taggingBugIds.includes(bug._id)}
-                    badgeClassName="text-[10px] font-bold px-2 py-0.5 bg-blue-50 text-blue-600 rounded-md uppercase tracking-wider"
-                  />
-                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-100">
-                      <div className="flex items-center gap-2 min-w-0">
-                          {bug.createdBy && (
-                              <div className="flex items-center gap-1.5 text-[#A88B6E] min-w-0">
-                                  <UserIcon size={12} className="shrink-0" />
-                                  <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                              </div>
-                          )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                          {bug.assignedTo && <BugAssigneePill assignee={bug.assignedTo} />}
-                          {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
-                      </div>
-                  </div>
-              </div>
-           </div>
-          ))}
+              </button>
+            );
+          })}
         </div>
 
-        <div 
-           className={`flex flex-col gap-4 p-4 rounded-[2rem] ${theme.cardBg} border border-white/50 h-[70vh] overflow-y-auto shadow-sm`}
-           onDragOver={(e) => e.preventDefault()}
-           onDrop={(e) => {
-              if (draggingBugId) handleUpdateStatus(draggingBugId, 'Squashed', null);
-           }}
-        >
-          <h3 className={`font-bold ${theme.textDark} flex items-center gap-2 px-2`}>
-            <CheckCircle2 size={18} className="text-green-500" /> Squashed ({squashedBugs.length})
-          </h3>
-          {isFetching ? (
-              <SkeletonCard />
-          ) : squashedBugs.length === 0 ? (
-              <EmptyColumnState
-                hasActiveFilters={hasActiveFilters}
-                hasAnyBugs={bugs.length > 0}
-                onClearFilters={clearFilters}
-                icon={Sparkles}
-                message="No squashed bugs yet — time to squash one!"
-              />
-          ) : squashedBugs.map(bug => (
-             <div 
-                key={bug._id} 
-                draggable
-                onDragStart={() => setDraggingBugId(bug._id)}
-                onDragEnd={() => setDraggingBugId(null)}
-                onClick={() => openExpandedBug(bug)}
-                className={`bg-white p-4 rounded-3xl shadow-sm border border-[#E5D4C3] opacity-60 cursor-pointer hover:opacity-100 hover:-translate-y-1 hover:shadow-md transition-all duration-200 flex flex-col ${draggingBugId === bug._id ? 'opacity-30 scale-95' : ''} ${bug.priority === 'Critical' ? 'border-l-4 border-l-red-400' : bug.priority === 'High' ? 'border-l-4 border-l-orange-400' : bug.priority === 'Medium' ? 'border-l-4 border-l-yellow-400' : 'border-l-4 border-l-gray-300'}`}
-             >
-             <div className="flex justify-between items-start mb-2">
-               <span className={`text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider ${bug.priority === 'Critical' ? 'bg-red-100 text-red-600' : bug.priority === 'High' ? 'bg-orange-100 text-orange-600' : 'bg-gray-100 text-gray-600'}`}>
-                    {bug.priority}
+        {/* Kanban Board */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-5 items-stretch">
+          {kanbanColumns.map((col) => (
+            <div
+              key={col.status}
+              className={`${
+                mobileActiveColumn === col.status ? 'flex' : 'hidden lg:flex'
+              } flex-col gap-3 p-3.5 rounded-3xl bg-[#ECE8DF]/55 border border-[#E5E0D5]/80 lg:h-[70vh] lg:overflow-y-auto`}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => {
+                if (draggingBugId) handleUpdateStatus(draggingBugId, col.status, null);
+              }}
+            >
+              <div className="flex items-center justify-between px-1.5 pt-0.5">
+                <h3 className="text-sm font-semibold text-[#1A1918] tracking-tight flex items-center gap-2">
+                  <span className={`w-2 h-2 rounded-full ${col.dotClass}`} />
+                  <span>{col.status}</span>
+                </h3>
+                <span className="px-2 py-0.5 rounded-full bg-white border border-[#E8E3D9] text-[#57534E] text-xs font-semibold tabular-nums">
+                  {col.bugs.length}
                 </span>
-                <span className="text-[10px] font-bold text-gray-400 flex items-center gap-1"><Clock size={10} /> {timeAgo(bug.updatedAt)}</span>
-             </div>
-             <h4 className={`font-bold line-through ${theme.textDark} mb-1`}>{bug.title}</h4>
-
-              <div className="mt-auto pt-3">
-                  <BugCardTags
-                    tags={bug.tags}
-                    isTagging={taggingBugIds.includes(bug._id)}
-                    badgeClassName="text-[10px] font-bold px-2 py-0.5 bg-gray-200 text-gray-500 rounded-md uppercase tracking-wider"
-                    wrapperClassName="opacity-60"
-                  />
-                  <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-gray-200 opacity-60">
-                      <div className="flex items-center gap-2 min-w-0">
-                          {bug.createdBy && (
-                              <div className="flex items-center gap-1.5 text-gray-500 min-w-0">
-                                  <UserIcon size={12} className="shrink-0" />
-                                  <span className="text-[10px] font-medium truncate">{bug.createdBy.name}</span>
-                              </div>
-                          )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                          {bug.assignedTo && <BugAssigneePill assignee={bug.assignedTo} />}
-                          {bug.imageUrl && <ImageIcon size={14} className="text-gray-400" />}
-                      </div>
-                  </div>
               </div>
-           </div>
+
+              {isFetching ? (
+                Array.from({ length: col.skeletonCount }).map((_, idx) => (
+                  <SkeletonCard key={idx} />
+                ))
+              ) : col.bugs.length === 0 ? (
+                <EmptyColumnState
+                  hasActiveFilters={hasActiveFilters}
+                  hasAnyBugs={bugs.length > 0}
+                  onClearFilters={clearFilters}
+                  icon={col.emptyIcon}
+                  message={col.emptyMessage}
+                />
+              ) : (
+                col.bugs.map((bug) => (
+                  <div
+                    key={bug._id}
+                    draggable
+                    onDragStart={() => setDraggingBugId(bug._id)}
+                    onDragEnd={() => setDraggingBugId(null)}
+                    onClick={() => openExpandedBug(bug)}
+                    className={`bg-white rounded-2xl p-4 border border-[#E8E3D9] shadow-[0_1px_2px_rgba(26,25,24,0.04)] hover:border-[#CBC4B5] hover:shadow-[0_4px_12px_rgba(26,25,24,0.06)] transition-all duration-150 cursor-pointer flex flex-col ${
+                      draggingBugId === bug._id
+                        ? 'opacity-40 scale-[0.98]'
+                        : col.isSquashed
+                        ? 'opacity-65 hover:opacity-100'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <span
+                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                          PRIORITY_BADGE_STYLES[bug.priority] || PRIORITY_BADGE_STYLES.Medium
+                        }`}
+                      >
+                        {bug.priority}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#8C8982] inline-flex items-center gap-1 tabular-nums shrink-0">
+                        <Clock size={11} />
+                        <span>{timeAgo(col.isSquashed ? bug.updatedAt : bug.createdAt)}</span>
+                      </span>
+                    </div>
+
+                    <h4
+                      className={`text-[15px] font-semibold leading-snug mb-2.5 ${
+                        col.isSquashed ? 'line-through text-[#78756E]' : 'text-[#1A1918]'
+                      }`}
+                    >
+                      {bug.title}
+                    </h4>
+
+                    <div className="mt-auto">
+                      <BugCardTags
+                        tags={bug.tags}
+                        isTagging={taggingBugIds.includes(bug._id)}
+                        wrapperClassName={col.isSquashed ? 'opacity-70' : ''}
+                      />
+
+                      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#F4F1EA]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {bug.assignedTo ? (
+                            <BugAssigneePill assignee={bug.assignedTo} />
+                          ) : (
+                            bug.createdBy && (
+                              <div className="flex items-center gap-1.5 text-[#78756E] min-w-0">
+                                <UserIcon size={12} className="shrink-0 text-[#8C8982]" />
+                                <span className="text-[11px] font-medium truncate">
+                                  {bug.createdBy.name}
+                                </span>
+                              </div>
+                            )
+                          )}
+
+                          {bug.comments?.length > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#78756E] tabular-nums shrink-0"
+                              title={`${bug.comments.length} comment${bug.comments.length === 1 ? '' : 's'}`}
+                            >
+                              <MessageSquare size={11} />
+                              <span>{bug.comments.length}</span>
+                            </span>
+                          )}
+
+                          {bug.imageUrl && (
+                            <ImageIcon
+                              size={13}
+                              className="text-[#8C8982] shrink-0"
+                              title="Includes screenshot"
+                            />
+                          )}
+                        </div>
+
+                        {col.quickAction && (
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              handleUpdateStatus(bug._id, col.quickAction.nextStatus, e)
+                            }
+                            title={`Move to ${col.quickAction.nextStatus}`}
+                            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                              col.quickAction.nextStatus === 'Squashed'
+                                ? 'bg-emerald-50 border-emerald-200/80 text-emerald-700 hover:bg-emerald-100'
+                                : 'bg-[#F4F1EA] border-[#E8E3D9] text-[#1A1918] hover:border-[#1A1918]/30 hover:bg-[#EAE5DA]'
+                            }`}
+                          >
+                            {col.quickAction.nextStatus === 'Squashed' ? (
+                              <>
+                                <Check size={11} />
+                                <span>{col.quickAction.label}</span>
+                              </>
+                            ) : (
+                              <>
+                                <ArrowRight size={11} />
+                                <span>{col.quickAction.label}</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           ))}
         </div>
       </div>
 
       {/* NEW BUG MODAL */}
       {isNewBugModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-4 md:p-6">
-          <div className="bg-[#FDF8EE] w-full max-w-lg p-6 md:p-8 rounded-[2rem] shadow-2xl border-2 border-white max-h-[90vh] overflow-y-auto">
-            <h2 className={`text-2xl font-bold ${theme.textDark} mb-6`}>Report a Bug</h2>
-            <form onSubmit={handleCreateBug} className="space-y-4">
-              <div>
-                <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Title</label>
-                <input 
-                  type="text" required
-                  value={newBug.title}
-                  onChange={e => {
-                    setNewBug({...newBug, title: e.target.value});
-                    resetDuplicateCheck();
-                  }}
-                  className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark}`}
-                  placeholder="e.g. Login button unresponsive"
-                />
-              </div>
-              
-              <div>
-                <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Description</label>
-                <textarea 
-                  required rows="3"
-                  onInput={handleTextareaInput}
-                  value={newBug.description}
-                  onChange={e => {
-                    setNewBug({...newBug, description: e.target.value});
-                    resetDuplicateCheck();
-                  }}
-                  className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} resize-none overflow-hidden`}
-                  placeholder="Steps to reproduce..."
-                ></textarea>
-              </div>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1918]/40 p-3 sm:p-6"
+          onClick={closeNewBugModal}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="new-bug-modal-title"
+            className="bg-white w-full max-w-lg rounded-3xl border border-[#E8E3D9] shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Sticky Header */}
+            <div className="bg-white px-5 sm:px-6 py-4 border-b border-[#ECE8DF] flex items-center justify-between gap-3 shrink-0">
+              <h2
+                id="new-bug-modal-title"
+                className="text-lg sm:text-xl font-bold tracking-tight text-[#1A1918]"
+              >
+                Report a Bug
+              </h2>
+              <button
+                type="button"
+                onClick={closeNewBugModal}
+                aria-label="Close modal"
+                className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#57534E] hover:text-[#1A1918] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
 
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCheckDuplicates}
-                    disabled={(!newBug.title.trim() && !newBug.description.trim()) || isCheckingDuplicates}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border-2 border-[#E5D4C3] ${theme.textDark} hover:border-[#F4B976] hover:bg-[#FFFDF9] text-xs font-bold transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed`}
+            <form onSubmit={handleCreateBug} className="flex flex-col flex-1 min-h-0">
+              {/* Scrollable Body */}
+              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
+                <div>
+                  <label
+                    htmlFor="new-bug-title"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-1.5"
                   >
-                    {isCheckingDuplicates ? (
-                      <>
-                        <CircleDashed size={14} className="animate-spin text-[#F4B976]" />
-                        <span>Checking for duplicates...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Search size={14} className="text-[#F4B976]" />
-                        <span>Check Duplicates</span>
-                      </>
-                    )}
-                  </button>
+                    Title
+                  </label>
+                  <input
+                    id="new-bug-title"
+                    type="text"
+                    required
+                    value={newBug.title}
+                    onChange={(e) => {
+                      setNewBug({ ...newBug, title: e.target.value });
+                      resetDuplicateCheck();
+                    }}
+                    className="w-full px-4 py-2.5 bg-[#F8F6F2] border border-[#E5E0D5] rounded-2xl focus:outline-none focus:border-[#1A1918] focus:bg-white text-sm text-[#1A1918] placeholder-[#8C8982] transition-colors"
+                    placeholder="e.g. Login button unresponsive on mobile"
+                  />
+                </div>
 
-                  {hasCheckedDuplicates && duplicates.length === 0 && (
-                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-green-50 border border-green-200 text-green-700 text-xs font-bold">
-                      <CheckCircle2 size={14} />
-                      <span>No similar open bugs found — clear to report!</span>
-                    </span>
+                <div>
+                  <label
+                    htmlFor="new-bug-description"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-1.5"
+                  >
+                    Description
+                  </label>
+                  <textarea
+                    id="new-bug-description"
+                    required
+                    rows="3"
+                    onInput={handleTextareaInput}
+                    value={newBug.description}
+                    onChange={(e) => {
+                      setNewBug({ ...newBug, description: e.target.value });
+                      resetDuplicateCheck();
+                    }}
+                    className="w-full px-4 py-3 bg-[#F8F6F2] border border-[#E5E0D5] rounded-2xl focus:outline-none focus:border-[#1A1918] focus:bg-white text-sm text-[#1A1918] placeholder-[#8C8982] resize-none overflow-hidden transition-colors"
+                    placeholder="Steps to reproduce, expected behavior, and observed error..."
+                  />
+                </div>
+
+                {/* Duplicate Bug Hunter */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCheckDuplicates}
+                      disabled={(!newBug.title.trim() && !newBug.description.trim()) || isCheckingDuplicates}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] border border-[#E5E0D5] text-[#1A1918] text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      {isCheckingDuplicates ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin text-[#9A6B22]" />
+                          <span>Checking duplicates...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={13} className="text-[#DFA142]" />
+                          <span>Check Duplicates</span>
+                        </>
+                      )}
+                    </button>
+
+                    {hasCheckedDuplicates && duplicates.length === 0 && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-semibold">
+                        <CheckCircle2 size={13} />
+                        <span>Clear to report — no duplicates found</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {duplicateCheckError && (
+                    <p className="text-xs font-medium text-red-600">{duplicateCheckError}</p>
+                  )}
+
+                  {hasCheckedDuplicates && duplicates.length > 0 && (
+                    <div className="bg-[#FDF6E9] border border-[#EED9B3] rounded-2xl p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-1.5 text-[#9A6B22] font-semibold text-xs uppercase tracking-wider">
+                        <AlertTriangle size={14} className="shrink-0" />
+                        <span>Potential Duplicates Found</span>
+                      </div>
+
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {duplicates.map((dup) => (
+                          <div
+                            key={dup._id}
+                            className="bg-white p-3 rounded-xl border border-[#ECE8DF] space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-xs sm:text-sm font-semibold text-[#1A1918] leading-snug">
+                                {dup.title}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => handleViewDuplicateBug(dup._id)}
+                                className="shrink-0 px-2.5 py-1 rounded-full bg-[#F4F1EA] hover:bg-[#1A1918] hover:text-white border border-[#E8E3D9] text-[#1A1918] text-[11px] font-semibold transition-colors cursor-pointer"
+                              >
+                                View Bug
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                                  STATUS_BADGE_STYLES[dup.status] || STATUS_BADGE_STYLES['To Do']
+                                }`}
+                              >
+                                {dup.status}
+                              </span>
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                  dup.similarity === 'High'
+                                    ? 'bg-red-50 text-red-700 border-red-200/80'
+                                    : 'bg-[#FDF6E9] text-[#9A6B22] border-[#EED9B3]'
+                                }`}
+                              >
+                                {dup.similarity} Match
+                              </span>
+                            </div>
+
+                            <p className="text-xs text-[#78756E] leading-relaxed">
+                              {dup.reason}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
 
-                {duplicateCheckError && (
-                  <p className="text-xs font-bold text-red-500 px-2">{duplicateCheckError}</p>
-                )}
-
-                {hasCheckedDuplicates && duplicates.length > 0 && (
-                  <div className="bg-amber-50/90 border-2 border-[#F4B976] rounded-2xl p-4 space-y-3">
-                    <div className="flex items-center gap-2 text-[#5C4A3D] font-bold text-xs uppercase tracking-wider">
-                      <AlertTriangle size={15} className="text-[#EAA962] shrink-0" />
-                      <span>Potential Duplicates Found</span>
-                    </div>
-
-                    <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1">
-                      {duplicates.map((dup) => (
-                        <div
-                          key={dup._id}
-                          className="bg-white p-3 rounded-2xl border border-[#E5D4C3] shadow-sm space-y-1.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <p className={`text-xs md:text-sm font-bold ${theme.textDark} leading-snug`}>
-                              {dup.title}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => handleViewDuplicateBug(dup._id)}
-                              className="shrink-0 px-3 py-1 rounded-full bg-[#FDF8EE] border border-[#E5D4C3] hover:border-[#F4B976] text-[#5C4A3D] text-[11px] font-bold transition-colors"
-                            >
-                              View Bug
-                            </button>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FDF8EE] border border-[#E5D4C3] text-[#A88B6E] uppercase tracking-wider">
-                              {dup.status}
-                            </span>
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                                dup.similarity === 'High'
-                                  ? 'bg-red-100 text-red-700 border border-red-200'
-                                  : 'bg-amber-100 text-amber-800 border border-amber-200'
-                              }`}
-                            >
-                              {dup.similarity} Match
-                            </span>
-                          </div>
-
-                          <p className="text-xs text-[#A88B6E] leading-relaxed">
-                            {dup.reason}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
+                {/* Priority & Assign To Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label
+                      htmlFor="new-bug-priority"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-1.5"
+                    >
+                      Priority
+                    </label>
+                    <select
+                      id="new-bug-priority"
+                      value={newBug.priority}
+                      onChange={(e) => setNewBug({ ...newBug, priority: e.target.value })}
+                      className="w-full px-3.5 py-2.5 bg-[#F8F6F2] border border-[#E5E0D5] rounded-2xl focus:outline-none focus:border-[#1A1918] focus:bg-white text-sm font-medium text-[#1A1918] transition-colors cursor-pointer"
+                    >
+                      <option value="Low">Low</option>
+                      <option value="Medium">Medium</option>
+                      <option value="High">High</option>
+                      <option value="Critical">Critical</option>
+                    </select>
                   </div>
-                )}
-              </div>
 
-              <div>
-                <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Priority</label>
-                <select 
-                  value={newBug.priority} onChange={e => setNewBug({...newBug, priority: e.target.value})}
-                  className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} appearance-none`}
-                >
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                  <option value="Critical">Critical</option>
-                </select>
-              </div>
+                  <div>
+                    <label
+                      htmlFor="new-bug-assignee"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-1.5"
+                    >
+                      Assign To
+                    </label>
+                    <select
+                      id="new-bug-assignee"
+                      value={newBug.assignedTo}
+                      onChange={(e) => setNewBug({ ...newBug, assignedTo: e.target.value })}
+                      className="w-full px-3.5 py-2.5 bg-[#F8F6F2] border border-[#E5E0D5] rounded-2xl focus:outline-none focus:border-[#1A1918] focus:bg-white text-sm font-medium text-[#1A1918] transition-colors cursor-pointer"
+                    >
+                      <option value="">Unassigned</option>
+                      {user?.role === 'Admin' ? (
+                        members.map((member) => (
+                          <option key={member._id} value={member._id}>
+                            {member.name}{member._id === user._id ? ' (You)' : ''}
+                          </option>
+                        ))
+                      ) : (
+                        <option value={user?._id}>Me ({user?.name})</option>
+                      )}
+                    </select>
+                  </div>
+                </div>
 
-              <div>
-                <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Assign To</label>
-                <select
-                  value={newBug.assignedTo}
-                  onChange={(e) => setNewBug({ ...newBug, assignedTo: e.target.value })}
-                  className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} appearance-none cursor-pointer`}
-                >
-                  <option value="">Unassigned</option>
-                  {user.role === 'Admin' ? (
-                    members.map((member) => (
-                      <option key={member._id} value={member._id}>
-                        {member.name}{member._id === user._id ? ' (You)' : ''}
-                      </option>
-                    ))
-                  ) : (
-                    <option value={user._id}>Me ({user.name})</option>
-                  )}
-                </select>
-              </div>
+                {/* Screenshot Dropzone */}
+                <div>
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-1.5">
+                    Screenshot (Optional)
+                  </span>
+                  <div className="relative rounded-2xl border border-dashed border-[#D6CFC2] hover:border-[#1A1918] bg-[#F8F6F2] transition-colors">
+                    <input
+                      id="new-bug-screenshot"
+                      type="file"
+                      className="hidden"
+                      accept="image/png, image/jpeg, image/gif"
+                      onClick={(e) => {
+                        e.target.value = '';
+                      }}
+                      onChange={handleImageChange}
+                    />
 
-              <div>
-                <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Attach Screenshot (Optional)</label>
-                <label className={`flex flex-col items-center justify-center w-full h-32 px-4 transition bg-white border-2 border-dashed ${theme.inputBorder} rounded-2xl hover:bg-gray-50 cursor-pointer`}>
                     {imagePreview ? (
-                        <div className="relative w-full h-full flex items-center justify-center">
-                           <img src={imagePreview} alt="Preview" className="max-h-full rounded-lg object-contain" />
-                           <div className="absolute inset-0 bg-black/40 opacity-0 hover:opacity-100 transition-opacity flex items-center justify-center rounded-lg">
-                               <span className="text-white font-bold text-sm">Change Image</span>
-                           </div>
+                      <div className="p-3.5 flex flex-col items-center gap-2.5">
+                        <div className="relative w-full flex items-center justify-center">
+                          <img
+                            src={imagePreview}
+                            alt="Screenshot preview"
+                            className="max-h-36 rounded-xl object-contain border border-[#E8E3D9] bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setImagePreview(null)}
+                            aria-label="Remove screenshot"
+                            title="Remove screenshot"
+                            className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                          >
+                            <X size={14} />
+                          </button>
                         </div>
+                        <label
+                          htmlFor="new-bug-screenshot"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#E8E3D9] hover:border-[#1A1918] text-xs font-medium text-[#1A1918] transition-colors cursor-pointer"
+                        >
+                          <Upload size={12} />
+                          <span>Replace image</span>
+                        </label>
+                      </div>
                     ) : (
-                        <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                            <ImageIcon size={24} className="text-gray-400 mb-2" />
-                            <p className="text-sm text-gray-500"><span className="font-semibold">Click to upload</span></p>
+                      <label
+                        htmlFor="new-bug-screenshot"
+                        className="flex flex-col items-center justify-center p-4 text-center cursor-pointer"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-white border border-[#E8E3D9] flex items-center justify-center mb-2">
+                          <Upload size={17} className="text-[#78756E]" />
                         </div>
+                        <p className="text-sm font-medium text-[#1A1918]">
+                          Tap to attach a screenshot
+                        </p>
+                        <p className="text-[11px] text-[#8C8982] mt-0.5">
+                          PNG, JPG or GIF
+                        </p>
+                      </label>
                     )}
-                    <input type="file" className="hidden" accept="image/png, image/jpeg, image/gif" onChange={handleImageChange} />
-                </label>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex gap-4 mt-8">
-                <button type="button" onClick={closeNewBugModal} className="flex-1 py-3 rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors">
+              {/* Sticky Footer */}
+              <div className="px-5 sm:px-6 py-4 border-t border-[#ECE8DF] bg-white flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={closeNewBugModal}
+                  className="flex-1 py-2.5 px-4 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#1A1918] text-sm font-semibold transition-colors cursor-pointer"
+                >
                   Cancel
                 </button>
-                <button type="submit" disabled={isCreatingBug} className={`flex-1 py-3 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed flex justify-center items-center gap-2`}>
+                <button
+                  type="submit"
+                  disabled={isCreatingBug}
+                  className="flex-1 py-2.5 px-4 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white text-sm font-semibold transition-colors active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+                >
                   {isCreatingBug ? (
                     <>
-                      <Loader2 size={18} className="animate-spin" />
-                      <span>{(imagePreview || newBug.image) ? 'Uploading & Saving...' : 'Saving Bug...'}</span>
+                      <Loader2 size={16} className="animate-spin" />
+                      <span>{(imagePreview || newBug.image) ? 'Uploading...' : 'Saving...'}</span>
                     </>
-                  ) : 'Save Bug'}
+                  ) : (
+                    <span>Save Bug</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -1619,488 +1830,737 @@ Based on this information, please:
       {/* EXPANDED BUG / AI MODAL */}
       {selectedBug && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4A3D]/40 backdrop-blur-sm p-2 md:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1918]/40 p-2 sm:p-4 md:p-6"
           onClick={closeExpandedBug}
         >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="expanded-bug-title"
+            className="bg-white relative w-full max-w-5xl h-[92dvh] md:h-[82vh] flex flex-col md:flex-row rounded-3xl border border-[#E8E3D9] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Mobile Tab Switcher Bar */}
+            <div className="md:hidden flex items-center justify-between gap-2 px-4 py-3 border-b border-[#ECE8DF] bg-white shrink-0">
+              <div
+                className="flex-1 grid grid-cols-3 p-1 bg-[#F4F1EA] border border-[#E8E3D9] rounded-full"
+                role="tablist"
+                aria-label="Bug detail and AI views"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileModalTab === 'details'}
+                  onClick={() => setMobileModalTab('details')}
+                  className={`py-1.5 px-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    mobileModalTab === 'details'
+                      ? 'bg-[#1A1918] text-white'
+                      : 'text-[#57534E] hover:text-[#1A1918]'
+                  }`}
+                >
+                  Details
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileModalTab === 'ai'}
+                  onClick={() => {
+                    setMobileModalTab('ai');
+                    setAiTab('solution');
+                  }}
+                  className={`py-1.5 px-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    mobileModalTab === 'ai'
+                      ? 'bg-[#1A1918] text-white'
+                      : 'text-[#57534E] hover:text-[#1A1918]'
+                  }`}
+                >
+                  Ask AI
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileModalTab === 'prompt'}
+                  onClick={() => {
+                    setMobileModalTab('prompt');
+                    setAiTab('prompt');
+                  }}
+                  className={`py-1.5 px-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    mobileModalTab === 'prompt'
+                      ? 'bg-[#1A1918] text-white'
+                      : 'text-[#57534E] hover:text-[#1A1918]'
+                  }`}
+                >
+                  Prompt
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={closeExpandedBug}
+                aria-label="Close modal"
+                title="Close"
+                className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#57534E] hover:text-[#1A1918] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Left Side: Bug Details */}
             <div
-              className="bg-[#FDF8EE] relative w-full max-w-5xl h-[95vh] md:h-[80vh] flex flex-col md:flex-row rounded-[1.5rem] md:rounded-[2rem] shadow-2xl border-2 border-white overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
+              className={`${
+                mobileModalTab === 'details' ? 'flex' : 'hidden md:flex'
+              } w-full md:w-1/2 flex-1 min-h-0 flex-col bg-white md:border-r md:border-[#ECE8DF]`}
             >
+              <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 sm:py-6 space-y-5">
+                {/* Top Status & Controls Row */}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isEditingBug ? (
+                      <select
+                        value={editBugData.priority}
+                        onChange={(e) =>
+                          setEditBugData({ ...editBugData, priority: e.target.value })
+                        }
+                        aria-label="Edit priority"
+                        className="px-3 py-1 bg-[#F8F6F2] border border-[#E5E0D5] rounded-full focus:outline-none focus:border-[#1A1918] text-[#1A1918] text-xs font-semibold cursor-pointer"
+                      >
+                        <option value="Low">Low</option>
+                        <option value="Medium">Medium</option>
+                        <option value="High">High</option>
+                        <option value="Critical">Critical</option>
+                      </select>
+                    ) : (
+                      <span
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                          PRIORITY_BADGE_STYLES[selectedBug.priority] || PRIORITY_BADGE_STYLES.Medium
+                        }`}
+                      >
+                        {selectedBug.priority} Priority
+                      </span>
+                    )}
+
+                    <span
+                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                        STATUS_BADGE_STYLES[selectedBug.status] || STATUS_BADGE_STYLES['To Do']
+                      }`}
+                    >
+                      {selectedBug.status}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {selectedBug.createdBy &&
+                      selectedBug.createdBy._id === user._id &&
+                      !isEditingBug && (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingBug(true)}
+                          className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#57534E] hover:text-[#1A1918] flex items-center justify-center transition-colors cursor-pointer"
+                          title="Edit Bug"
+                          aria-label="Edit Bug"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                      )}
+                    {(selectedBug.createdBy?._id === user._id || user.role === 'Admin') && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBug(selectedBug)}
+                        className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-red-50 text-[#57534E] hover:text-red-600 flex items-center justify-center transition-colors cursor-pointer"
+                        title="Delete Bug"
+                        aria-label="Delete Bug"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Title & Copyable ID Chip */}
+                {isEditingBug ? (
+                  <input
+                    id="expanded-bug-title"
+                    type="text"
+                    value={editBugData.title}
+                    onChange={(e) => setEditBugData({ ...editBugData, title: e.target.value })}
+                    className="w-full text-xl sm:text-2xl font-bold tracking-tight px-4 py-2.5 bg-[#F8F6F2] border border-[#E5E0D5] rounded-2xl focus:outline-none focus:border-[#1A1918] focus:bg-white text-[#1A1918]"
+                  />
+                ) : (
+                  <div>
+                    <h2
+                      id="expanded-bug-title"
+                      className="text-xl sm:text-2xl font-bold tracking-tight text-[#1A1918] leading-snug"
+                    >
+                      {selectedBug.title}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => copyBugId(selectedBug._id)}
+                      title="Copy full Bug ID"
+                      className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] border border-[#E8E3D9] text-[11px] font-mono text-[#57534E] hover:text-[#1A1918] transition-colors cursor-pointer"
+                    >
+                      {bugIdCopied ? (
+                        <>
+                          <Check size={11} className="text-[#16A34A]" />
+                          <span className="text-[#16A34A] font-sans font-semibold">Copied ID</span>
+                        </>
+                      ) : (
+                        <>
+                          <Hash size={11} />
+                          <span>{selectedBug._id?.slice(-6)}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {/* Structured Key-Value Metadata Card */}
+                <div className="bg-[#FAF8F4] rounded-2xl border border-[#ECE8DF] divide-y divide-[#ECE8DF]">
+                  <div className="px-4 py-3 flex items-center justify-between gap-3">
+                    <span className="text-xs text-[#78756E] shrink-0">Reported by</span>
+                    <span className="text-xs font-medium text-[#1A1918] text-right truncate">
+                      {selectedBug.createdBy?.name || 'Team Member'} · {timeAgo(selectedBug.createdAt)}
+                    </span>
+                  </div>
+
+                  <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                    <label
+                      htmlFor="expanded-bug-assignee"
+                      className="text-xs text-[#78756E] shrink-0"
+                    >
+                      Assigned to
+                    </label>
+                    {user.role === 'Admin' ||
+                    !selectedBug.assignedTo ||
+                    selectedBug.assignedTo._id === user._id ? (
+                      <select
+                        id="expanded-bug-assignee"
+                        value={
+                          isEditingBug ? editBugData.assignedTo : selectedBug.assignedTo?._id || ''
+                        }
+                        onChange={(e) => {
+                          if (isEditingBug) {
+                            setEditBugData({ ...editBugData, assignedTo: e.target.value });
+                          } else {
+                            handleAssignBug(selectedBug._id, e.target.value);
+                          }
+                        }}
+                        className="px-3 py-1 bg-white border border-[#E5E0D5] hover:border-[#1A1918]/30 rounded-full focus:outline-none focus:border-[#1A1918] text-[#1A1918] text-xs font-medium cursor-pointer max-w-[210px]"
+                      >
+                        <option value="">Unassigned</option>
+                        {user.role === 'Admin' ? (
+                          members.map((member) => (
+                            <option key={member._id} value={member._id}>
+                              {member.name}{member._id === user._id ? ' (You)' : ''}
+                            </option>
+                          ))
+                        ) : (
+                          <option value={user._id}>Me ({user.name})</option>
+                        )}
+                      </select>
+                    ) : (
+                      <div className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full bg-white border border-[#E8E3D9] text-[#1A1918] text-xs font-medium">
+                        <span className="w-4 h-4 rounded-full bg-[#1A1918] text-white flex items-center justify-center text-[9px] font-semibold shrink-0">
+                          {getInitials(selectedBug.assignedTo.name)}
+                        </span>
+                        <span>{selectedBug.assignedTo.name}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {!isEditingBug &&
+                    ((selectedBug.tags && selectedBug.tags.length > 0) ||
+                      taggingBugIds.includes(selectedBug._id)) && (
+                      <div className="px-4 py-3 flex items-start justify-between gap-3">
+                        <span className="text-xs text-[#78756E] shrink-0 pt-0.5">Tags</span>
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {selectedBug.tags && selectedBug.tags.length > 0 ? (
+                            selectedBug.tags.map((tag, idx) => (
+                              <span
+                                key={idx}
+                                className="text-[11px] font-medium px-2 py-0.5 bg-white border border-[#E8E3D9] text-[#57534E] rounded-md"
+                              >
+                                {tag}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 bg-[#FDF6E9] text-[#9A6B22] border border-[#EED9B3] rounded-md animate-pulse">
+                              <Sparkles size={10} />
+                              <span>AI tagging...</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                </div>
+
+                {/* Description Section */}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982]">
+                      Description
+                    </h3>
+                    {!isEditingBug && selectedBug.description?.trim() && (
+                      <button
+                        type="button"
+                        onClick={handleSummarizeBug}
+                        disabled={isSummarizing}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4F1EA] hover:bg-[#1A1918] hover:text-white text-[#1A1918] text-xs font-medium transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        {isSummarizing ? (
+                          <>
+                            <Loader2 size={12} className="animate-spin" />
+                            <span>Summarizing...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles size={12} />
+                            <span>Summarize</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {!isEditingBug && summaryError && (
+                    <p className="text-xs font-medium text-red-600 mb-2">{summaryError}</p>
+                  )}
+
+                  {!isEditingBug && bugSummary && (
+                    <div className="mb-3 p-3.5 rounded-2xl bg-[#FDF6E9] border border-[#EED9B3]">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#9A6B22]">
+                          <Sparkles size={12} />
+                          <span>AI Summary</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setBugSummary('')}
+                          aria-label="Dismiss summary"
+                          title="Dismiss"
+                          className="w-6 h-6 rounded-full text-[#78756E] hover:text-[#1A1918] hover:bg-white/80 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <p className="text-xs sm:text-sm text-[#1A1918] leading-relaxed">
+                        {bugSummary}
+                      </p>
+                    </div>
+                  )}
+
+                  {isEditingBug ? (
+                    <textarea
+                      rows="4"
+                      onInput={handleTextareaInput}
+                      value={editBugData.description}
+                      onChange={(e) =>
+                        setEditBugData({ ...editBugData, description: e.target.value })
+                      }
+                      className="w-full px-4 py-3 bg-[#F8F6F2] border border-[#E5E0D5] rounded-2xl focus:outline-none focus:border-[#1A1918] focus:bg-white text-sm text-[#1A1918] resize-none overflow-hidden transition-colors"
+                    />
+                  ) : (
+                    <p className="text-sm text-[#1A1918] leading-relaxed whitespace-pre-wrap">
+                      {selectedBug.description}
+                    </p>
+                  )}
+                </div>
+
+                {/* Attached Screenshot */}
+                {!isEditingBug && selectedBug.imageUrl && (
+                  <div className="border border-[#ECE8DF] bg-[#FAF8F4] rounded-2xl overflow-hidden">
+                    <div className="px-4 py-2.5 border-b border-[#ECE8DF] flex items-center gap-2">
+                      <ImageIcon size={13} className="text-[#78756E]" />
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982]">
+                        Attached Screenshot
+                      </span>
+                    </div>
+                    <a href={selectedBug.imageUrl} target="_blank" rel="noreferrer" className="block bg-white">
+                      <img
+                        src={selectedBug.imageUrl}
+                        alt="Bug screenshot"
+                        className="w-full max-h-72 object-contain hover:opacity-95 transition-opacity cursor-zoom-in"
+                      />
+                    </a>
+                  </div>
+                )}
+
+                {/* Activity & Comments */}
+                {!isEditingBug && (
+                  <div className="pt-4 border-t border-[#ECE8DF]">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-3 flex items-center gap-1.5">
+                      <MessageSquare size={13} />
+                      <span>Activity & Comments</span>
+                    </h3>
+
+                    {selectedBug.comments?.length > 0 ? (
+                      <div className="bg-[#FAF8F4] border border-[#ECE8DF] rounded-2xl divide-y divide-[#ECE8DF] max-h-56 overflow-y-auto mb-3">
+                        {selectedBug.comments.map((comment) => (
+                          <div key={comment._id} className="p-3.5">
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="text-xs font-semibold text-[#1A1918] flex items-center gap-1.5">
+                                <UserIcon size={12} className="text-[#8C8982]" />
+                                <span>{comment.createdBy?.name || 'Unknown User'}</span>
+                              </span>
+                              <span className="text-[11px] font-medium text-[#8C8982] tabular-nums">
+                                {timeAgo(comment.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-xs sm:text-sm text-[#57534E] whitespace-pre-wrap leading-relaxed">
+                              {comment.text}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[#8C8982] bg-[#FAF8F4] border border-[#ECE8DF] rounded-2xl py-4 text-center mb-3">
+                        No comments yet. Start the discussion!
+                      </p>
+                    )}
+
+                    <form onSubmit={handleAddComment} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={newComment}
+                        onChange={(e) => setNewComment(e.target.value)}
+                        placeholder="Add a comment..."
+                        className="flex-1 px-4 py-2 text-xs sm:text-sm bg-[#F8F6F2] border border-[#E5E0D5] rounded-full focus:outline-none focus:border-[#1A1918] focus:bg-white text-[#1A1918] placeholder-[#8C8982] transition-colors"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!newComment.trim() || isSubmittingComment}
+                        className="px-4 py-2 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white text-xs sm:text-sm font-semibold transition-colors disabled:opacity-40 active:scale-[0.98] cursor-pointer"
+                      >
+                        Post
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
+
+              {/* Sticky Bottom Action Bar */}
+              <div className="px-5 sm:px-7 py-4 border-t border-[#ECE8DF] bg-white flex items-center gap-2.5 shrink-0">
+                {isEditingBug ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingBug(false)}
+                      className="flex-1 py-2.5 px-4 text-sm rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#1A1918] font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <X size={15} />
+                      <span>Cancel</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveEdit}
+                      disabled={isSavingEdit}
+                      className="flex-1 py-2.5 px-4 text-sm rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white font-semibold transition-colors active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {isSavingEdit ? (
+                        <>
+                          <Loader2 size={15} className="animate-spin" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save size={15} />
+                          <span>Save</span>
+                        </>
+                      )}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {selectedBug.status === 'To Do' && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStatus(selectedBug._id, 'In Progress', null)}
+                        className="flex-1 py-2.5 px-4 text-sm rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ArrowRight size={15} />
+                        <span>Start Working</span>
+                      </button>
+                    )}
+                    {selectedBug.status === 'In Progress' && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStatus(selectedBug._id, 'Squashed', null)}
+                        className="flex-1 py-2.5 px-4 text-sm rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Check size={15} />
+                        <span>Squash</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={closeExpandedBug}
+                      className={`${
+                        selectedBug.status === 'Squashed' ? 'flex-1' : 'px-5'
+                      } py-2.5 text-sm rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#1A1918] font-semibold transition-colors cursor-pointer`}
+                    >
+                      Close
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Right Side: Ask AI & Prompt Engine */}
+            <div
+              className={`${
+                mobileModalTab !== 'details' ? 'flex' : 'hidden md:flex'
+              } w-full md:w-1/2 flex-1 min-h-0 flex-col bg-white overflow-hidden`}
+            >
+              {/* Desktop Panel Header */}
+              <div className="hidden md:flex items-center justify-between gap-3 px-6 py-4 border-b border-[#ECE8DF] bg-white shrink-0">
+                <div
+                  className="inline-flex p-1 bg-[#F4F1EA] border border-[#E8E3D9] rounded-full"
+                  role="tablist"
+                  aria-label="AI tools"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={aiTab === 'solution'}
+                    onClick={() => {
+                      setAiTab('solution');
+                      setMobileModalTab('ai');
+                    }}
+                    className={`px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      aiTab === 'solution'
+                        ? 'bg-[#1A1918] text-white'
+                        : 'text-[#57534E] hover:text-[#1A1918]'
+                    }`}
+                  >
+                    <Sparkles size={13} />
+                    <span>In-App AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={aiTab === 'prompt'}
+                    onClick={() => {
+                      setAiTab('prompt');
+                      setMobileModalTab('prompt');
+                    }}
+                    className={`px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      aiTab === 'prompt'
+                        ? 'bg-[#1A1918] text-white'
+                        : 'text-[#57534E] hover:text-[#1A1918]'
+                    }`}
+                  >
+                    <Copy size={13} />
+                    <span>Prompt</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={closeExpandedBug}
                   aria-label="Close modal"
                   title="Close"
-                  className="md:hidden absolute top-4 right-4 z-20 p-2 rounded-full bg-white text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-[#FDF8EE] transition-colors shadow-sm border border-[#E5D4C3]"
+                  className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#57534E] hover:text-[#1A1918] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 >
-                  <X size={18} />
+                  <X size={16} />
                 </button>
-                
-                {/* Left Side: Bug Details */}
-                <div className="w-full md:w-1/2 h-1/2 md:h-auto flex-1 p-5 md:p-8 border-b md:border-b-0 md:border-r border-[#E5D4C3] overflow-y-auto flex flex-col relative">
-                    
-                    <div className="absolute top-4 right-14 md:top-8 md:right-8 flex gap-2 z-10">
-                        {(selectedBug.createdBy?._id === user._id || user.role === 'Admin') && (
-                           <button 
-                             onClick={() => handleDeleteBug(selectedBug)}
-                             className="p-2 bg-white rounded-full text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors shadow-sm"
-                             title="Delete Bug"
-                           >
-                              <Trash2 size={18} />
-                           </button>
-                        )}
+              </div>
 
-                        {selectedBug.createdBy && selectedBug.createdBy._id === user._id && !isEditingBug && (
-                           <button 
-                             onClick={() => setIsEditingBug(true)}
-                             className="p-2 bg-white rounded-full text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-gray-100 transition-colors shadow-sm"
-                             title="Edit Bug"
-                           >
-                              <Edit2 size={18} />
-                           </button>
-                        )}
+              <div className="flex-1 overflow-y-auto p-5 sm:p-7 flex flex-col min-h-0">
+                {aiTab === 'solution' && (
+                  <div className="flex-1 flex flex-col min-h-0">
+                    <div className="flex items-start gap-3 mb-5 shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#FDF6E9] border border-[#EED9B3] text-[#9A6B22] flex items-center justify-center shrink-0">
+                        <Sparkles size={17} />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold text-[#1A1918] tracking-tight">
+                          Ask Squash AI
+                        </h3>
+                        <p className="text-xs text-[#78756E] mt-0.5 leading-relaxed">
+                          Analyze this bug context and generate an actionable fix plan in seconds.
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="flex justify-between items-start mb-4 md:mb-6 pr-36 md:pr-24 relative">
-                        {isEditingBug ? (
-                            <select 
-                                value={editBugData.priority} onChange={e => setEditBugData({...editBugData, priority: e.target.value})}
-                                className={`px-3 py-1 md:px-4 md:py-2 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-xs font-bold uppercase`}
-                            >
-                                <option value="Low">Low</option>
-                                <option value="Medium">Medium</option>
-                                <option value="High">High</option>
-                                <option value="Critical">Critical</option>
-                            </select>
-                        ) : (
-                            <span className={`text-[10px] md:text-xs font-bold px-2 py-1 md:px-3 rounded-full uppercase tracking-wider ${selectedBug.priority === 'Critical' ? 'bg-red-100 text-red-600' : 'bg-gray-200 text-gray-700'}`}>
-                                {selectedBug.priority} Priority
-                            </span>
-                        )}
-                        <span className={`text-xs md:text-sm font-bold ${theme.textLight}`}>{selectedBug.status}</span>
-                    </div>
-
-                    {!isEditingBug && selectedBug.tags && selectedBug.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 md:gap-2 mb-3 md:mb-4">
-                            {selectedBug.tags.map((tag, idx) => (
-                                <span key={idx} className="text-[10px] md:text-xs font-bold px-2 py-1 bg-purple-100 text-purple-600 rounded-md uppercase tracking-wider">
-                                    {tag}
-                                </span>
-                            ))}
+                    {!aiSolution && !isAiLoading ? (
+                      <div className="bg-[#FAF8F4] rounded-2xl border border-[#ECE8DF] p-5 sm:p-6 text-center space-y-4">
+                        <p className="text-xs sm:text-sm text-[#57534E] leading-relaxed">
+                          Ready when you are — get likely root causes, debugging steps, and a suggested patch.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleAskAI}
+                          className="w-full py-3 px-5 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white text-sm font-semibold transition-colors active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Sparkles size={15} className="text-[#DFA142]" />
+                          <span>Ask AI for Fix</span>
+                        </button>
+                      </div>
+                    ) : isAiLoading ? (
+                      <div className="flex-1 bg-[#FAF8F4] rounded-2xl border border-[#ECE8DF] p-6 flex flex-col items-center justify-center text-center gap-3 min-h-[200px]">
+                        <Loader2 size={26} className="animate-spin text-[#DFA142]" />
+                        <div>
+                          <p className="text-sm font-semibold text-[#1A1918]">
+                            Analyzing bug details...
+                          </p>
+                          <p className="text-xs text-[#78756E] mt-0.5">
+                            Inspecting description & drafting fix steps
+                          </p>
                         </div>
-                    )}
-                    
-                    {isEditingBug ? (
-                        <input 
-                            type="text" 
-                            value={editBugData.title} onChange={e => setEditBugData({...editBugData, title: e.target.value})}
-                            className={`w-full text-xl md:text-2xl font-bold px-3 py-2 md:px-4 md:py-3 bg-white border-2 ${theme.inputBorder} rounded-xl md:rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} mb-3 md:mb-4`}
-                        />
+                      </div>
                     ) : (
-                        <div className="group relative pr-8 md:pr-10 mb-3 md:mb-4">
-                            <h2 className={`text-xl md:text-3xl font-bold ${theme.textDark}`}>{selectedBug.title}</h2>
-                            <button 
-                                onClick={() => copyBugId(selectedBug._id)}
-                                className="absolute top-1/2 -translate-y-1/2 -right-2 opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-gray-600 transition-opacity bg-gray-100 rounded-md flex items-center gap-1 text-[10px] md:text-xs font-bold"
-                                title="Copy Bug ID"
-                            >
-                                {bugIdCopied ? <Check size={14} className="text-green-500" /> : <><Hash size={14}/> ID</>}
-                            </button>
-                        </div>
-                    )}
-                    
-                    <div className="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-2">
-                         {selectedBug.createdBy && (
-                             <div className="flex items-center gap-2 text-[#A88B6E] bg-white w-fit px-3 py-1.5 rounded-full shadow-sm border border-[#E5D4C3]">
-                                <UserIcon size={12} className="md:w-3.5 md:h-3.5" />
-                                <span className="text-[10px] md:text-xs font-bold tracking-wider">Reported by {selectedBug.createdBy.name}</span>
-                             </div>
-                          )}
-                          <span className="text-[10px] md:text-xs font-bold text-gray-400 flex items-center gap-1"><Clock size={12} /> {timeAgo(selectedBug.createdAt)}</span>
-                    </div>
-
-                    <div className="mb-4 flex items-center justify-between gap-3 bg-white/80 px-3.5 py-2 rounded-2xl border border-[#E5D4C3]">
-                      <label
-                        htmlFor="expanded-bug-assignee"
-                        className={`text-[10px] md:text-xs font-bold uppercase tracking-wider ${theme.textLight} shrink-0`}
-                      >
-                        Assigned To
-                      </label>
-                      {user.role === 'Admin' || !selectedBug.assignedTo || selectedBug.assignedTo._id === user._id ? (
-                        <select
-                          id="expanded-bug-assignee"
-                          value={
-                            isEditingBug
-                              ? editBugData.assignedTo
-                              : selectedBug.assignedTo?._id || ''
-                          }
-                          onChange={(e) => {
-                            if (isEditingBug) {
-                              setEditBugData({ ...editBugData, assignedTo: e.target.value });
-                            } else {
-                              handleAssignBug(selectedBug._id, e.target.value);
-                            }
-                          }}
-                          className={`px-3 py-1.5 bg-[#FDF8EE] border border-[#E5D4C3] rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-xs font-bold cursor-pointer max-w-[220px]`}
-                        >
-                          <option value="">Unassigned</option>
-                          {user.role === 'Admin' ? (
-                            members.map((member) => (
-                              <option key={member._id} value={member._id}>
-                                {member.name}{member._id === user._id ? ' (You)' : ''}
-                              </option>
-                            ))
-                          ) : (
-                            <option value={user._id}>Me ({user.name})</option>
-                          )}
-                        </select>
-                      ) : (
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FDF8EE] border border-[#E5D4C3] text-[#5C4A3D] text-xs font-bold">
-                          <span className="w-5 h-5 rounded-full bg-[#F4B976] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
-                            {getInitials(selectedBug.assignedTo.name)}
+                      <div className="flex-1 flex flex-col min-h-0">
+                        <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] inline-flex items-center gap-1.5">
+                            <Sparkles size={12} className="text-[#DFA142]" />
+                            <span>Suggested Fix</span>
                           </span>
-                          <span>{selectedBug.assignedTo.name}</span>
                         </div>
-                      )}
-                    </div>
-
-                    <div className="mb-4 md:mb-6 flex-grow">
-                        <div className="flex items-center justify-between gap-2 mb-1.5 md:mb-2">
-                          <h3 className={`text-[10px] md:text-sm font-bold ${theme.textLight} uppercase tracking-wider`}>Description</h3>
-                          {!isEditingBug && selectedBug.description?.trim() && (
-                            <button
-                              type="button"
-                              onClick={handleSummarizeBug}
-                              disabled={isSummarizing}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[10px] md:text-xs font-bold transition-colors disabled:opacity-60"
-                            >
-                              {isSummarizing ? (
-                                <>
-                                  <CircleDashed size={12} className="animate-spin" />
-                                  <span>Summarizing...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Sparkles size={12} />
-                                  <span>Summarize</span>
-                                </>
-                              )}
-                            </button>
-                          )}
+                        <div className="flex-1 p-4 bg-[#FAF8F4] border border-[#E8E3D9] rounded-2xl text-xs sm:text-sm text-[#1A1918] overflow-y-auto whitespace-pre-wrap leading-relaxed min-h-[180px]">
+                          {formatAIResponse(aiSolution)}
                         </div>
-
-                        {!isEditingBug && summaryError && (
-                          <p className="text-xs font-bold text-red-500 mb-2">{summaryError}</p>
-                        )}
-
-                        {!isEditingBug && bugSummary && (
-                          <div className="mb-3 p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 shadow-sm">
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                              <span className="inline-flex items-center gap-1.5 text-[10px] md:text-xs font-bold uppercase tracking-wider text-purple-700">
-                                <Sparkles size={12} />
-                                <span>AI Summary</span>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setBugSummary('')}
-                                aria-label="Dismiss summary"
-                                title="Dismiss"
-                                className="p-1 rounded-full text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-white/80 transition-colors"
-                              >
-                                <X size={14} />
-                              </button>
-                            </div>
-                            <p className={`text-xs md:text-sm ${theme.textDark} leading-relaxed`}>
-                              {bugSummary}
-                            </p>
-                          </div>
-                        )}
-
-                        {isEditingBug ? (
-                            <textarea 
-                                rows="3"
-                                onInput={handleTextareaInput}
-                                value={editBugData.description} onChange={e => setEditBugData({...editBugData, description: e.target.value})}
-                                className={`w-full px-3 py-2 md:px-4 md:py-3 bg-white border-2 ${theme.inputBorder} rounded-xl md:rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} text-sm md:text-base resize-none overflow-hidden`}
-                            ></textarea>
-                        ) : (
-                            <p className={`text-sm md:text-base ${theme.textDark} whitespace-pre-wrap`}>{selectedBug.description}</p>
-                        )}
-                        
-                        {!isEditingBug && selectedBug.imageUrl && (
-                             <div className="mt-6 border-2 border-[#E5D4C3] rounded-2xl overflow-hidden shadow-sm">
-                                 <div className="bg-[#E5D4C3]/30 px-3 py-2 border-b border-[#E5D4C3] flex items-center gap-2">
-                                    <ImageIcon size={14} className={theme.textLight} />
-                                    <span className={`text-[10px] font-bold uppercase tracking-wider ${theme.textLight}`}>Attached Screenshot</span>
-                                 </div>
-                                 <a href={selectedBug.imageUrl} target="_blank" rel="noreferrer">
-                                    <img src={selectedBug.imageUrl} alt="Bug screenshot" className="w-full h-auto object-cover hover:opacity-90 transition-opacity cursor-zoom-in" />
-                                 </a>
-                             </div>
-                        )}
-                        
-                        {/* NEW: Comments Section */}
-                        {!isEditingBug && (
-                            <div className="mt-6 md:mt-8 border-t border-[#E5D4C3] pt-4 md:pt-6">
-                                <h3 className={`text-[10px] md:text-sm font-bold ${theme.textLight} mb-3 md:mb-4 uppercase tracking-wider flex items-center gap-2`}>
-                                    <MessageSquare size={16} /> Activity & Comments
-                                </h3>
-                                
-                                <div className="space-y-3 mb-4 max-h-48 overflow-y-auto pr-2">
-                                    {selectedBug.comments?.length > 0 ? (
-                                        selectedBug.comments.map(comment => (
-                                            <div key={comment._id} className="bg-white/80 p-3 md:p-4 rounded-xl md:rounded-2xl border border-[#E5D4C3]">
-                                                <div className="flex justify-between items-start mb-1.5">
-                                                    <span className="text-[10px] md:text-xs font-bold text-[#5C4A3D] flex items-center gap-1.5">
-                                                        <UserIcon size={12} className="text-[#A88B6E]"/> {comment.createdBy?.name || 'Unknown User'}
-                                                    </span>
-                                                    <span className="text-[9px] md:text-[10px] font-bold text-gray-400">{timeAgo(comment.createdAt)}</span>
-                                                </div>
-                                                <p className="text-xs md:text-sm text-gray-700 whitespace-pre-wrap">{comment.text}</p>
-                                            </div>
-                                        ))
-                                    ) : (
-                                        <p className="text-xs md:text-sm text-gray-400 italic text-center py-4">No comments yet. Start the discussion!</p>
-                                    )}
-                                </div>
-                                
-                                <form onSubmit={handleAddComment} className="flex gap-2">
-                                    <input 
-                                        type="text" 
-                                        value={newComment} 
-                                        onChange={(e) => setNewComment(e.target.value)}
-                                        placeholder="Add a comment..." 
-                                        className={`flex-grow px-3 py-2 md:px-4 md:py-2.5 text-xs md:text-sm bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark}`}
-                                    />
-                                    <button 
-                                        type="submit" 
-                                        disabled={!newComment.trim() || isSubmittingComment}
-                                        className={`px-4 py-2 md:px-5 md:py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white text-xs md:text-sm font-bold transition-all shadow-md disabled:opacity-50 active:scale-95`}
-                                    >
-                                        Post
-                                    </button>
-                                </form>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="mt-auto flex gap-3 md:gap-4 pt-4 md:pt-6 border-t border-[#E5D4C3]">
-                        {isEditingBug ? (
-                            <>
-                                <button onClick={() => setIsEditingBug(false)} className="flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors flex items-center justify-center gap-2">
-                                    <X size={16} className="md:w-[18px] md:h-[18px]" /> Cancel
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={handleSaveEdit}
-                                    disabled={isSavingEdit}
-                                    className={`flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
-                                >
-                                    {isSavingEdit ? (
-                                      <>
-                                        <Loader2 size={16} className="animate-spin md:w-[18px] md:h-[18px]" />
-                                        <span>Saving...</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Save size={16} className="md:w-[18px] md:h-[18px]" />
-                                        <span>Save</span>
-                                      </>
-                                    )}
-                                </button>
-                            </>
-                        ) : (
-                            <>
-                                {selectedBug.status === 'To Do' && (
-                                     <button onClick={() => handleUpdateStatus(selectedBug._id, 'In Progress', null)} className="flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-white text-blue-500 font-bold border-2 border-blue-200 hover:bg-blue-50 transition-colors flex items-center justify-center gap-2 shadow-sm">
-                                        Start Working
-                                     </button>
-                                )}
-                                 {selectedBug.status === 'In Progress' && (
-                                     <button onClick={() => handleUpdateStatus(selectedBug._id, 'Squashed', null)} className="flex-1 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-green-500 text-white font-bold shadow-md hover:bg-green-600 transition-colors flex items-center justify-center gap-2">
-                                        <Check size={16} className="md:w-[18px] md:h-[18px]" /> Squash
-                                     </button>
-                                )}
-                                <button onClick={closeExpandedBug} className={`px-5 md:px-6 py-2.5 md:py-3 text-sm md:text-base rounded-full bg-white ${theme.textLight} font-bold border-2 ${theme.inputBorder} hover:bg-gray-50 transition-colors shadow-sm`}>
-                                    Close
-                                </button>
-                            </>
-                        )}
-                    </div>
-                </div>
-
-                {/* Right Side: AI Assistant Tabs */}
-                <div className="w-full md:w-1/2 h-1/2 md:h-auto flex-1 flex flex-col bg-white/50 overflow-hidden border-t md:border-t-0 border-[#E5D4C3]">
-                    
-                    <div className="flex items-center border-b border-[#E5D4C3] bg-white shrink-0">
-                        <button 
-                            onClick={() => setAiTab('solution')}
-                            className={`flex-1 py-3 md:py-4 text-[10px] md:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 md:gap-2 transition-colors ${aiTab === 'solution' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
-                        >
-                            <Bot size={16} className="md:w-[18px] md:h-[18px]" /> In-App AI
-                        </button>
-                        <button 
-                            onClick={() => setAiTab('prompt')}
-                            className={`flex-1 py-3 md:py-4 text-[10px] md:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 md:gap-2 transition-colors ${aiTab === 'prompt' ? 'text-purple-600 border-b-2 border-purple-600 bg-purple-50/50' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-50'}`}
-                        >
-                            <Copy size={16} className="md:w-[18px] md:h-[18px]" /> Prompt
-                        </button>
-                        <div className="hidden md:flex items-center pr-3 pl-1">
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
                           <button
                             type="button"
-                            onClick={closeExpandedBug}
-                            aria-label="Close modal"
-                            title="Close"
-                            className="p-2 rounded-full text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-[#FDF8EE] transition-colors"
+                            onClick={handleSaveAiFixToComments}
+                            disabled={isSavingAiComment || aiSavedToComments}
+                            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                              aiSavedToComments
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80 cursor-default'
+                                : 'bg-[#1A1918] hover:bg-[#2F2D2B] text-white disabled:opacity-60'
+                            }`}
                           >
-                            <X size={18} />
+                            {aiSavedToComments ? (
+                              <>
+                                <Check size={13} />
+                                <span>Saved to Comments</span>
+                              </>
+                            ) : isSavingAiComment ? (
+                              <>
+                                <Loader2 size={13} className="animate-spin" />
+                                <span>Saving...</span>
+                              </>
+                            ) : (
+                              <>
+                                <MessageSquarePlus size={13} />
+                                <span>Save Fix to Comments</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAiSolution('');
+                              setAiSavedToComments(false);
+                            }}
+                            className="px-3.5 py-2 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#57534E] hover:text-[#1A1918] text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            Clear
                           </button>
                         </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {aiTab === 'prompt' && (
+                  <div className="flex-1 flex flex-col min-h-0">
+                    <div className="mb-4 shrink-0">
+                      <h3 className="text-base font-bold text-[#1A1918] tracking-tight">
+                        Prompt Engine
+                      </h3>
+                      <p className="text-xs text-[#78756E] mt-0.5 leading-relaxed">
+                        Generate a structured debugging prompt tailored to this bug, then open it in your preferred AI workspace.
+                      </p>
                     </div>
 
-                    <div className="p-5 md:p-8 overflow-y-auto flex-grow">
-                        {aiTab === 'solution' && (
-                            <div className="animate-in fade-in h-full flex flex-col">
-                                <p className={`text-xs md:text-sm ${theme.textDark} mb-4 md:mb-6`}>
-                                    Ask the AI to instantly analyze this bug and suggest a fix directly in your dashboard.
-                                </p>
-                                
-                                {!aiSolution && !isAiLoading ? (
-                                    <button 
-                                        onClick={handleAskAI}
-                                        className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-purple-100 text-purple-700 font-bold border-2 border-purple-200 hover:bg-purple-200 transition-colors flex items-center justify-center gap-2 shadow-sm text-sm md:text-base"
-                                    >
-                                        <Sparkles size={18} className="md:w-[20px] md:h-[20px]"/> Ask AI
-                                    </button>
-                                ) : isAiLoading ? (
-                                    <div className="flex-grow flex flex-col items-center justify-center text-purple-500 opacity-70">
-                                        <Bot size={36} className="mb-3 md:mb-4 animate-bounce md:w-[48px] md:h-[48px]" />
-                                        <p className="font-bold tracking-widest uppercase text-[10px] md:text-sm animate-pulse">Analyzing...</p>
-                                    </div>
-                                ) : (
-                                    <div className="flex-grow flex flex-col">
-                                        <h3 className="text-xs md:text-sm font-bold text-purple-600 mb-2 md:mb-3 uppercase tracking-wider flex items-center gap-1.5 md:gap-2">
-                                            <Sparkles size={14} className="md:w-[16px] md:h-[16px]"/> AI Suggestion
-                                        </h3>
-                                        <div className="flex-grow p-4 md:p-5 bg-white border-2 border-purple-200 rounded-xl md:rounded-2xl text-xs md:text-sm text-gray-700 overflow-y-auto whitespace-pre-wrap leading-relaxed shadow-inner">
-                                            {formatAIResponse(aiSolution)}
-                                        </div>
-                                        <div className="mt-3 md:mt-4 flex flex-wrap items-center justify-between gap-2">
-                                          <button
-                                              type="button"
-                                              onClick={handleSaveAiFixToComments}
-                                              disabled={isSavingAiComment || aiSavedToComments}
-                                              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all shadow-sm ${
-                                                aiSavedToComments
-                                                  ? 'bg-green-50 text-green-700 border border-green-200 cursor-default'
-                                                  : 'bg-[#F4B976] hover:bg-[#EAA962] text-white active:scale-95 disabled:opacity-60'
-                                              }`}
-                                          >
-                                              {aiSavedToComments ? (
-                                                <>
-                                                  <Check size={14} />
-                                                  <span>Saved to Comments</span>
-                                                </>
-                                              ) : isSavingAiComment ? (
-                                                <>
-                                                  <CircleDashed size={14} className="animate-spin" />
-                                                  <span>Saving...</span>
-                                                </>
-                                              ) : (
-                                                <>
-                                                  <MessageSquarePlus size={14} />
-                                                  <span>Save Fix to Comments</span>
-                                                </>
-                                              )}
-                                          </button>
-                                          <button 
-                                              type="button"
-                                              onClick={() => {
-                                                setAiSolution('');
-                                                setAiSavedToComments(false);
-                                              }}
-                                              className="text-[10px] md:text-xs font-bold text-gray-400 hover:text-gray-600 uppercase tracking-wider px-2 py-1"
-                                          >
-                                              Clear Response
-                                          </button>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )}
+                    {!generatedPrompt ? (
+                      <div className="bg-[#FAF8F4] rounded-2xl border border-[#ECE8DF] p-5 sm:p-6 text-center space-y-4">
+                        <p className="text-xs sm:text-sm text-[#57534E] leading-relaxed">
+                          Includes priority, title, description, tags, and debugging instructions ready to paste.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={generatePrompt}
+                          className="w-full py-3 px-5 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white text-sm font-semibold transition-colors active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Copy size={15} />
+                          <span>Generate Prompt</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex-1 flex flex-col min-h-0">
+                        <div className="relative flex-1 flex flex-col min-h-[200px]">
+                          <textarea
+                            readOnly
+                            value={generatedPrompt}
+                            className="flex-1 w-full p-4 pr-20 bg-[#FAF8F4] border border-[#E8E3D9] rounded-2xl text-xs sm:text-[13px] font-mono text-[#1A1918] resize-none focus:outline-none leading-relaxed"
+                          />
+                          <button
+                            type="button"
+                            onClick={copyPrompt}
+                            className="absolute top-3 right-3 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] border border-[#E8E3D9] text-[#1A1918] text-[11px] font-semibold transition-colors cursor-pointer"
+                            title="Copy Prompt"
+                          >
+                            {promptCopied ? (
+                              <>
+                                <Check size={12} className="text-[#16A34A]" />
+                                <span className="text-[#16A34A]">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={12} />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
 
-                        {aiTab === 'prompt' && (
-                            <div className="animate-in fade-in h-full flex flex-col">
-                                <p className={`text-xs md:text-sm ${theme.textDark} mb-4 md:mb-6`}>
-                                    Generate an optimized prompt tailored to this specific bug, then paste it into your favorite tool.
-                                </p>
-
-                                {!generatedPrompt ? (
-                                    <button 
-                                        onClick={generatePrompt}
-                                        className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-white text-gray-700 font-bold border-2 border-gray-200 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2 shadow-sm text-sm md:text-base"
-                                    >
-                                        <Copy size={18} className="md:w-[20px] md:h-[20px]"/> Generate Prompt
-                                    </button>
-                                ) : (
-                                    <div className="flex-grow flex flex-col">
-                                        <div className="relative flex-grow flex flex-col">
-                                            <textarea 
-                                                readOnly
-                                                value={generatedPrompt}
-                                                className={`flex-grow w-full p-4 md:p-5 bg-white border-2 border-gray-200 rounded-xl md:rounded-2xl text-xs md:text-sm font-mono text-gray-600 resize-none focus:outline-none shadow-inner`}
-                                            />
-                                            <button 
-                                                onClick={copyPrompt}
-                                                className="absolute top-2 right-2 md:top-4 md:right-4 p-1.5 md:p-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors shadow-sm"
-                                                title="Copy Prompt"
-                                            >
-                                                {promptCopied ? <Check size={16} /> : <Copy size={16} />}
-                                            </button>
-                                        </div>
-                                        
-                                        <div className="mt-4 md:mt-6">
-                                            <p className={`text-[10px] md:text-sm font-bold ${theme.textLight} mb-2 md:mb-3 uppercase tracking-wider`}>Try it here:</p>
-                                            <div className="grid grid-cols-3 gap-2 md:gap-3">
-                                              {EXTERNAL_AI_PROVIDERS.map((provider) => {
-                                                const ProviderIcon = provider.icon;
-                                                const isLaunching = launchedProvider === provider.name;
-                                                return (
-                                                  <button
-                                                    key={provider.name}
-                                                    type="button"
-                                                    onClick={() => handleLaunchExternalAI(provider.url, provider.name)}
-                                                    className={`py-2 md:py-3 px-2 bg-white border-2 border-gray-200 rounded-lg md:rounded-xl flex items-center justify-center gap-1.5 text-[10px] md:text-sm font-bold text-gray-700 ${provider.hoverClass} transition-colors shadow-sm cursor-pointer`}
-                                                  >
-                                                    {isLaunching ? (
-                                                      <>
-                                                        <Check size={14} className="md:w-[16px] md:h-[16px] shrink-0 text-green-600" />
-                                                        <span className="truncate">Copied! Opening...</span>
-                                                      </>
-                                                    ) : (
-                                                      <>
-                                                        <ProviderIcon size={14} className="md:w-[16px] md:h-[16px] shrink-0" />
-                                                        <span>{provider.name}</span>
-                                                      </>
-                                                    )}
-                                                  </button>
-                                                );
-                                              })}
-                                            </div>
-                                            {launchedProvider && (
-                                              <p className="mt-2 text-[11px] font-bold text-[#A88B6E] text-center">
-                                                Prompt copied — just press Ctrl+V to paste!
-                                              </p>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                </div>
-
+                        <div className="mt-4 shrink-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-2.5">
+                            Copy & open in
+                          </p>
+                          <div className="grid grid-cols-3 gap-2">
+                            {EXTERNAL_AI_PROVIDERS.map((provider) => {
+                              const ProviderIcon = provider.icon;
+                              const isLaunching = launchedProvider === provider.name;
+                              return (
+                                <button
+                                  key={provider.name}
+                                  type="button"
+                                  onClick={() => handleLaunchExternalAI(provider.url, provider.name)}
+                                  className="py-2.5 px-2 bg-white border border-[#E8E3D9] hover:border-[#1A1918] rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-[#1A1918] transition-colors cursor-pointer"
+                                >
+                                  {isLaunching ? (
+                                    <>
+                                      <Check size={14} className="shrink-0 text-[#16A34A]" />
+                                      <span className="truncate">Copied!</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ProviderIcon
+                                        size={14}
+                                        className={`shrink-0 ${provider.iconClass}`}
+                                      />
+                                      <span>{provider.name}</span>
+                                    </>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {launchedProvider && (
+                            <p className="mt-2 text-[11px] font-medium text-[#78756E] text-center">
+                              Prompt copied to clipboard — press Ctrl+V (or Cmd+V) to paste.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
+          </div>
         </div>
       )}
 
