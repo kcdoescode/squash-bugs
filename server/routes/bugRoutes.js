@@ -1,6 +1,15 @@
 const express = require('express');
 const router = express.Router();
-const { getBugs, createBug, updateBug, deleteBug, analyzeBug, addComment } = require('../controllers/bugController');
+const {
+  getBugs,
+  createBug,
+  updateBug,
+  deleteBug,
+  analyzeBug,
+  checkDuplicates,
+  summarizeBugDescription,
+  addComment,
+} = require('../controllers/bugController');
 const { protect } = require('../middleware/authMiddleware');
 
 // Security Check: Apply the protect middleware to ALL routes in this file
@@ -14,6 +23,12 @@ router.post('/', createBug);
 
 // Route to get an AI analysis of a bug
 router.post('/analyze', analyzeBug);
+
+// Route to check for potential duplicate open bugs using AI
+router.post('/check-duplicates', checkDuplicates);
+
+// Route to summarize a bug description using AI
+router.post('/summarize', summarizeBugDescription);
 
 // Route to add a comment to a bug
 router.post('/:id/comments', addComment);

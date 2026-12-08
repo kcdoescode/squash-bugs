@@ -1,7 +1,12 @@
 const mongoose = require('mongoose');
 const Bug = require('../models/Bug');
 const User = require('../models/User');
-const { analyzeBugAndGenerateTags, suggestBugFix } = require('../utils/aiService');
+const {
+  analyzeBugAndGenerateTags,
+  suggestBugFix,
+  findDuplicateBugs,
+  summarizeBug,
+} = require('../utils/aiService');
 const cloudinary = require('../config/cloudinary');
 
 const populateBugDetails = (query) =>
@@ -198,6 +203,78 @@ const analyzeBug = async (req, res) => {
     }
 };
 
+const checkDuplicates = async (req, res) => {
+  try {
+    const { title = '', description = '' } = req.body || {};
+    const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+    const trimmedDescription = typeof description === 'string' ? description.trim() : '';
+
+    if (!trimmedTitle && !trimmedDescription) {
+      return res.status(400).json({ message: 'Please enter a title or description first.' });
+    }
+
+    const existingBugs = await Bug.find({
+      organizationId: req.user.organizationId,
+      status: { $ne: 'Squashed' },
+    })
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .select('_id title description status priority')
+      .lean();
+
+    const aiMatches = await findDuplicateBugs(
+      trimmedTitle,
+      trimmedDescription,
+      existingBugs
+    );
+
+    const bugById = new Map(
+      existingBugs.map((bug) => [bug._id.toString(), bug])
+    );
+    const seenIds = new Set();
+
+    const duplicates = aiMatches.reduce((acc, match) => {
+      const matchedBug = bugById.get(String(match.id));
+      if (!matchedBug) return acc;
+
+      const idStr = matchedBug._id.toString();
+      if (seenIds.has(idStr)) return acc;
+      seenIds.add(idStr);
+
+      acc.push({
+        _id: matchedBug._id,
+        title: matchedBug.title,
+        status: matchedBug.status,
+        priority: matchedBug.priority,
+        similarity: match.similarity,
+        reason: match.reason,
+      });
+      return acc;
+    }, []);
+
+    return res.json({ duplicates });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+const summarizeBugDescription = async (req, res) => {
+  try {
+    const { title = '', description = '' } = req.body || {};
+    const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+    const trimmedDescription = typeof description === 'string' ? description.trim() : '';
+
+    if (!trimmedDescription) {
+      return res.status(400).json({ message: 'Bug description is required.' });
+    }
+
+    const summary = await summarizeBug(trimmedTitle, trimmedDescription);
+    return res.json({ summary });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
 const addComment = async (req, res) => {
   try {
     const { id } = req.params;
@@ -227,4 +304,13 @@ const addComment = async (req, res) => {
   }
 };
 
-module.exports = { getBugs, createBug, updateBug, deleteBug, analyzeBug, addComment };
+module.exports = {
+  getBugs,
+  createBug,
+  updateBug,
+  deleteBug,
+  analyzeBug,
+  checkDuplicates,
+  summarizeBugDescription,
+  addComment,
+};

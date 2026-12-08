@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CircleDashed, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Users, ArrowUpDown, UserCheck, AlertTriangle } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
 import TeamModal from '../components/TeamModal';
 
@@ -94,10 +94,20 @@ export default function Dashboard() {
   const [promptCopied, setPromptCopied] = useState(false);
   const [aiSolution, setAiSolution] = useState('');
   const [isAiLoading, setIsAiLoading] = useState(false);
+  const [isSavingAiComment, setIsSavingAiComment] = useState(false);
+  const [aiSavedToComments, setAiSavedToComments] = useState(false);
+
+  const [bugSummary, setBugSummary] = useState('');
+  const [isSummarizing, setIsSummarizing] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
   
   const [newBug, setNewBug] = useState({ title: '', description: '', priority: 'Medium', assignedTo: '' });
   const [imagePreview, setImagePreview] = useState(null); 
-  const [isUploading, setIsUploading] = useState(false); 
+  const [isUploading, setIsUploading] = useState(false);
+  const [duplicates, setDuplicates] = useState([]);
+  const [hasCheckedDuplicates, setHasCheckedDuplicates] = useState(false);
+  const [isCheckingDuplicates, setIsCheckingDuplicates] = useState(false);
+  const [duplicateCheckError, setDuplicateCheckError] = useState(''); 
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState('');
@@ -213,6 +223,56 @@ export default function Dashboard() {
       }
   };
 
+  const resetDuplicateCheck = () => {
+      setDuplicates([]);
+      setHasCheckedDuplicates(false);
+      setDuplicateCheckError('');
+  };
+
+  const openNewBugModal = () => {
+      resetDuplicateCheck();
+      setIsNewBugModalOpen(true);
+  };
+
+  const closeNewBugModal = () => {
+      setIsNewBugModalOpen(false);
+      resetDuplicateCheck();
+  };
+
+  const handleCheckDuplicates = async () => {
+      if ((!newBug.title.trim() && !newBug.description.trim()) || isCheckingDuplicates) return;
+      setIsCheckingDuplicates(true);
+      setDuplicateCheckError('');
+
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/bugs/check-duplicates`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            title: newBug.title,
+            description: newBug.description,
+          }),
+        });
+
+        if (await handleWorkspaceRemovalIfForbidden(response)) return;
+
+        if (response.ok) {
+          const data = await response.json();
+          setDuplicates(data.duplicates || []);
+          setHasCheckedDuplicates(true);
+        } else {
+          const errorData = await response.json().catch(() => ({}));
+          setDuplicateCheckError(errorData?.message || 'Failed to check for duplicates.');
+          setHasCheckedDuplicates(false);
+        }
+      } catch {
+        setDuplicateCheckError('Network error while checking for duplicates.');
+        setHasCheckedDuplicates(false);
+      } finally {
+        setIsCheckingDuplicates(false);
+      }
+  };
+
   const handleCreateBug = async (e) => {
     e.preventDefault();
     setIsUploading(true);
@@ -232,7 +292,7 @@ export default function Dashboard() {
       if (response.ok) {
         const createdBug = await response.json();
         setBugs((prev) => [createdBug, ...prev]);
-        setIsNewBugModalOpen(false);
+        closeNewBugModal();
         setNewBug({ title: '', description: '', priority: 'Medium', assignedTo: '' });
         setImagePreview(null); 
       }
@@ -419,6 +479,7 @@ export default function Dashboard() {
   const handleAskAI = async () => {
       if (!selectedBug) return;
       setIsAiLoading(true);
+      setAiSavedToComments(false);
       
       try {
           const response = await fetch(`${API_BASE_URL}/api/bugs/analyze`, {
@@ -442,6 +503,68 @@ export default function Dashboard() {
           setAiSolution("Network error while trying to reach the AI.");
       } finally {
           setIsAiLoading(false);
+      }
+  };
+
+  const handleSaveAiFixToComments = async () => {
+      if (!selectedBug || !aiSolution || isSavingAiComment || aiSavedToComments) return;
+      setIsSavingAiComment(true);
+
+      try {
+          const response = await fetch(`${API_BASE_URL}/api/bugs/${selectedBug._id}/comments`, {
+              method: 'POST',
+              headers: getAuthHeaders(),
+              body: JSON.stringify({
+                  text: `AI Suggested Fix:\n\n${formatAIResponse(aiSolution)}`
+              })
+          });
+
+          if (await handleWorkspaceRemovalIfForbidden(response)) return;
+
+          if (response.ok) {
+              const updatedBug = await response.json();
+              setBugs((prev) => prev.map((b) => (b._id === updatedBug._id ? updatedBug : b)));
+              setSelectedBug(updatedBug);
+              setAiSavedToComments(true);
+          } else {
+              const errorData = await response.json().catch(() => ({}));
+              alert(`Failed to save AI fix to comments: ${errorData?.message || 'Server error'}`);
+          }
+      } catch {
+          alert("A network error occurred while saving the AI fix to comments.");
+      } finally {
+          setIsSavingAiComment(false);
+      }
+  };
+
+  const handleSummarizeBug = async () => {
+      if (!selectedBug?.description?.trim() || isSummarizing) return;
+      setIsSummarizing(true);
+      setSummaryError('');
+
+      try {
+          const response = await fetch(`${API_BASE_URL}/api/bugs/summarize`, {
+              method: 'POST',
+              headers: getAuthHeaders(),
+              body: JSON.stringify({
+                  title: selectedBug.title,
+                  description: selectedBug.description
+              })
+          });
+
+          if (await handleWorkspaceRemovalIfForbidden(response)) return;
+
+          if (response.ok) {
+              const data = await response.json();
+              setBugSummary(data.summary || '');
+          } else {
+              const errorData = await response.json().catch(() => ({}));
+              setSummaryError(errorData?.message || 'Failed to generate TL;DR summary.');
+          }
+      } catch {
+          setSummaryError('Network error while generating TL;DR summary.');
+      } finally {
+          setIsSummarizing(false);
       }
   };
 
@@ -475,6 +598,11 @@ Based on this information, please:
       setAiSolution('');
       setAiTab('solution');
       setIsEditingBug(false);
+      setAiSavedToComments(false);
+      setIsSavingAiComment(false);
+      setBugSummary('');
+      setIsSummarizing(false);
+      setSummaryError('');
   }, []);
 
   useEffect(() => {
@@ -490,12 +618,29 @@ Based on this information, please:
 
   const openExpandedBug = (bug) => {
       setSelectedBug(bug);
+      setGeneratedPrompt('');
+      setAiSolution('');
+      setAiTab('solution');
+      setIsEditingBug(false);
+      setAiSavedToComments(false);
+      setIsSavingAiComment(false);
+      setBugSummary('');
+      setIsSummarizing(false);
+      setSummaryError('');
       setEditBugData({
         title: bug.title,
         description: bug.description,
         priority: bug.priority,
         assignedTo: bug.assignedTo?._id || '',
       });
+  };
+
+  const handleViewDuplicateBug = (dupId) => {
+      const matchedBug = bugs.find((bug) => bug._id === dupId);
+      closeNewBugModal();
+      if (matchedBug) {
+          openExpandedBug(matchedBug);
+      }
   };
 
   const handleTextareaInput = (e) => {
@@ -697,7 +842,7 @@ Based on this information, please:
         </div>
 
         <button 
-          onClick={() => setIsNewBugModalOpen(true)}
+          onClick={openNewBugModal}
           className={`flex items-center justify-center w-full lg:w-auto gap-2 px-6 py-2.5 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 whitespace-nowrap`}
         >
           <Plus size={20} />
@@ -908,7 +1053,11 @@ Based on this information, please:
                 <label className={`block text-sm font-bold ${theme.textDark} mb-1 px-2`}>Title</label>
                 <input 
                   type="text" required
-                  value={newBug.title} onChange={e => setNewBug({...newBug, title: e.target.value})}
+                  value={newBug.title}
+                  onChange={e => {
+                    setNewBug({...newBug, title: e.target.value});
+                    resetDuplicateCheck();
+                  }}
                   className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-full focus:outline-none focus:border-[#F4B976] ${theme.textDark}`}
                   placeholder="e.g. Login button unresponsive"
                 />
@@ -919,10 +1068,98 @@ Based on this information, please:
                 <textarea 
                   required rows="3"
                   onInput={handleTextareaInput}
-                  value={newBug.description} onChange={e => setNewBug({...newBug, description: e.target.value})}
+                  value={newBug.description}
+                  onChange={e => {
+                    setNewBug({...newBug, description: e.target.value});
+                    resetDuplicateCheck();
+                  }}
                   className={`w-full px-5 py-3 bg-white border-2 ${theme.inputBorder} rounded-2xl focus:outline-none focus:border-[#F4B976] ${theme.textDark} resize-none overflow-hidden`}
                   placeholder="Steps to reproduce..."
                 ></textarea>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCheckDuplicates}
+                    disabled={(!newBug.title.trim() && !newBug.description.trim()) || isCheckingDuplicates}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border-2 border-[#E5D4C3] ${theme.textDark} hover:border-[#F4B976] hover:bg-[#FFFDF9] text-xs font-bold transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed`}
+                  >
+                    {isCheckingDuplicates ? (
+                      <>
+                        <CircleDashed size={14} className="animate-spin text-[#F4B976]" />
+                        <span>Checking for duplicates...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Search size={14} className="text-[#F4B976]" />
+                        <span>Check Duplicates</span>
+                      </>
+                    )}
+                  </button>
+
+                  {hasCheckedDuplicates && duplicates.length === 0 && (
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-green-50 border border-green-200 text-green-700 text-xs font-bold">
+                      <CheckCircle2 size={14} />
+                      <span>No similar open bugs found — clear to report!</span>
+                    </span>
+                  )}
+                </div>
+
+                {duplicateCheckError && (
+                  <p className="text-xs font-bold text-red-500 px-2">{duplicateCheckError}</p>
+                )}
+
+                {hasCheckedDuplicates && duplicates.length > 0 && (
+                  <div className="bg-amber-50/90 border-2 border-[#F4B976] rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-[#5C4A3D] font-bold text-xs uppercase tracking-wider">
+                      <AlertTriangle size={15} className="text-[#EAA962] shrink-0" />
+                      <span>Potential Duplicates Found</span>
+                    </div>
+
+                    <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1">
+                      {duplicates.map((dup) => (
+                        <div
+                          key={dup._id}
+                          className="bg-white p-3 rounded-2xl border border-[#E5D4C3] shadow-sm space-y-1.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className={`text-xs md:text-sm font-bold ${theme.textDark} leading-snug`}>
+                              {dup.title}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => handleViewDuplicateBug(dup._id)}
+                              className="shrink-0 px-3 py-1 rounded-full bg-[#FDF8EE] border border-[#E5D4C3] hover:border-[#F4B976] text-[#5C4A3D] text-[11px] font-bold transition-colors"
+                            >
+                              View Bug
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FDF8EE] border border-[#E5D4C3] text-[#A88B6E] uppercase tracking-wider">
+                              {dup.status}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                                dup.similarity === 'High'
+                                  ? 'bg-red-100 text-red-700 border border-red-200'
+                                  : 'bg-amber-100 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {dup.similarity} Match
+                            </span>
+                          </div>
+
+                          <p className="text-xs text-[#A88B6E] leading-relaxed">
+                            {dup.reason}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -979,7 +1216,7 @@ Based on this information, please:
               </div>
 
               <div className="flex gap-4 mt-8">
-                <button type="button" onClick={() => setIsNewBugModalOpen(false)} className="flex-1 py-3 rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors">
+                <button type="button" onClick={closeNewBugModal} className="flex-1 py-3 rounded-full bg-white text-[#A88B6E] font-bold border-2 border-[#E5D4C3] hover:bg-gray-50 transition-colors">
                   Cancel
                 </button>
                 <button type="submit" disabled={isUploading} className={`flex-1 py-3 rounded-full ${theme.primary} ${theme.primaryHover} text-white font-bold transition-all shadow-md active:scale-95 disabled:opacity-70 flex justify-center items-center gap-2`}>
@@ -1140,7 +1377,57 @@ Based on this information, please:
                     </div>
 
                     <div className="mb-4 md:mb-6 flex-grow">
-                        <h3 className={`text-[10px] md:text-sm font-bold ${theme.textLight} mb-1.5 md:mb-2 uppercase tracking-wider`}>Description</h3>
+                        <div className="flex items-center justify-between gap-2 mb-1.5 md:mb-2">
+                          <h3 className={`text-[10px] md:text-sm font-bold ${theme.textLight} uppercase tracking-wider`}>Description</h3>
+                          {!isEditingBug && selectedBug.description?.trim() && (
+                            <button
+                              type="button"
+                              onClick={handleSummarizeBug}
+                              disabled={isSummarizing}
+                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[10px] md:text-xs font-bold transition-colors disabled:opacity-60"
+                            >
+                              {isSummarizing ? (
+                                <>
+                                  <CircleDashed size={12} className="animate-spin" />
+                                  <span>Summarizing...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Sparkles size={12} />
+                                  <span>TL;DR</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+
+                        {!isEditingBug && summaryError && (
+                          <p className="text-xs font-bold text-red-500 mb-2">{summaryError}</p>
+                        )}
+
+                        {!isEditingBug && bugSummary && (
+                          <div className="mb-3 p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 shadow-sm">
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="inline-flex items-center gap-1.5 text-[10px] md:text-xs font-bold uppercase tracking-wider text-purple-700">
+                                <Sparkles size={12} />
+                                <span>AI TL;DR</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setBugSummary('')}
+                                aria-label="Dismiss summary"
+                                title="Dismiss"
+                                className="p-1 rounded-full text-[#A88B6E] hover:text-[#5C4A3D] hover:bg-white/80 transition-colors"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                            <p className={`text-xs md:text-sm ${theme.textDark} leading-relaxed`}>
+                              {bugSummary}
+                            </p>
+                          </div>
+                        )}
+
                         {isEditingBug ? (
                             <textarea 
                                 rows="3"
@@ -1295,12 +1582,45 @@ Based on this information, please:
                                         <div className="flex-grow p-4 md:p-5 bg-white border-2 border-purple-200 rounded-xl md:rounded-2xl text-xs md:text-sm text-gray-700 overflow-y-auto whitespace-pre-wrap leading-relaxed shadow-inner">
                                             {formatAIResponse(aiSolution)}
                                         </div>
-                                        <button 
-                                            onClick={() => setAiSolution('')}
-                                            className="mt-3 md:mt-4 text-[10px] md:text-xs font-bold text-gray-400 hover:text-gray-600 uppercase tracking-wider self-center"
-                                        >
-                                            Clear Response
-                                        </button>
+                                        <div className="mt-3 md:mt-4 flex flex-wrap items-center justify-between gap-2">
+                                          <button
+                                              type="button"
+                                              onClick={handleSaveAiFixToComments}
+                                              disabled={isSavingAiComment || aiSavedToComments}
+                                              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all shadow-sm ${
+                                                aiSavedToComments
+                                                  ? 'bg-green-50 text-green-700 border border-green-200 cursor-default'
+                                                  : 'bg-[#F4B976] hover:bg-[#EAA962] text-white active:scale-95 disabled:opacity-60'
+                                              }`}
+                                          >
+                                              {aiSavedToComments ? (
+                                                <>
+                                                  <Check size={14} />
+                                                  <span>Saved to Comments</span>
+                                                </>
+                                              ) : isSavingAiComment ? (
+                                                <>
+                                                  <CircleDashed size={14} className="animate-spin" />
+                                                  <span>Saving...</span>
+                                                </>
+                                              ) : (
+                                                <>
+                                                  <MessageSquarePlus size={14} />
+                                                  <span>Save Fix to Comments</span>
+                                                </>
+                                              )}
+                                          </button>
+                                          <button 
+                                              type="button"
+                                              onClick={() => {
+                                                setAiSolution('');
+                                                setAiSavedToComments(false);
+                                              }}
+                                              className="text-[10px] md:text-xs font-bold text-gray-400 hover:text-gray-600 uppercase tracking-wider px-2 py-1"
+                                          >
+                                              Clear Response
+                                          </button>
+                                        </div>
                                     </div>
                                 )}
                             </div>

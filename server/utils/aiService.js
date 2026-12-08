@@ -306,7 +306,152 @@ Provide a short and easy-to-read response.
   }
 };
 
+// ==============================
+// Duplicate bug hunter
+// ==============================
+
+const parseDuplicateMatches = (rawText) => {
+  if (!rawText || typeof rawText !== "string") {
+    return [];
+  }
+
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  let parsed;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const startIndex = cleaned.indexOf("[");
+    const endIndex = cleaned.lastIndexOf("]");
+    if (startIndex === -1 || endIndex <= startIndex) {
+      return [];
+    }
+
+    try {
+      parsed = JSON.parse(cleaned.slice(startIndex, endIndex + 1));
+    } catch {
+      return [];
+    }
+  }
+
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+
+  return parsed
+    .filter(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        typeof item.id === "string" &&
+        item.id.trim().length > 0
+    )
+    .slice(0, 3)
+    .map((item) => ({
+      id: item.id.trim(),
+      similarity:
+        String(item.similarity || "").toLowerCase() === "high"
+          ? "High"
+          : "Medium",
+      reason:
+        typeof item.reason === "string" && item.reason.trim()
+          ? item.reason.trim()
+          : "Potential overlap with an existing open bug.",
+    }));
+};
+
+const findDuplicateBugs = async (title, description, existingBugs = []) => {
+  try {
+    if (!Array.isArray(existingBugs) || existingBugs.length === 0) {
+      return [];
+    }
+
+    if (!ai && !openRouterApiKey) {
+      console.warn(
+        "No AI provider is configured. Returning empty duplicate results."
+      );
+      return [];
+    }
+
+    const formattedBugs = existingBugs
+      .map((bug) => {
+        const descPreview = String(bug.description || "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 350);
+        return `- ID: ${bug._id} | Status: ${bug.status} | Priority: ${bug.priority} | Title: ${bug.title} | Description: ${descPreview}`;
+      })
+      .join("\n");
+
+    const prompt = `
+You are an expert bug triage assistant detecting duplicate or closely related software bug reports.
+
+Compare the NEW BUG below against the EXISTING OPEN BUGS list and identify up to 3 genuinely similar or duplicate bugs.
+Only include bugs that share the same underlying issue, symptom, or affected workflow. If none are similar, return [].
+
+Respond with VALID JSON ONLY (no markdown, no code fences, no extra commentary) in this exact format:
+[{"id": "<bug_id>", "similarity": "High" | "Medium", "reason": "<short 1-sentence reason why it may be a duplicate>"}]
+
+NEW BUG:
+Title: ${title || "(No title provided)"}
+Description: ${description || "(No description provided)"}
+
+EXISTING OPEN BUGS:
+${formattedBugs}
+    `.trim();
+
+    const text = await generateWithFallback(prompt);
+    return parseDuplicateMatches(text);
+  } catch (error) {
+    console.error(
+      "AI Duplicate Detection Error:",
+      error.message || error
+    );
+    return [];
+  }
+};
+
+// ==============================
+// TL;DR bug summarizer
+// ==============================
+
+const summarizeBug = async (title, description) => {
+  try {
+    if (!ai && !openRouterApiKey) {
+      return "No AI provider is currently configured.";
+    }
+
+    const prompt = `
+You are an experienced software engineer writing a crisp TL;DR summary for a bug ticket.
+
+Bug Title: ${title || "(No title provided)"}
+Bug Description: ${description}
+
+Write a clear, plain-text 1-2 sentence TL;DR summary explaining the core bug and its user or system impact.
+Rules:
+- Plain text only.
+- Do NOT use markdown, bullet lists, headings, or ** asterisks.
+- Do NOT invent details that are not present in the bug report.
+    `.trim();
+
+    const text = await generateWithFallback(prompt);
+    return text.replace(/\*\*/g, "").trim();
+  } catch (error) {
+    console.error(
+      "AI Summarization Error:",
+      error.message || error
+    );
+    return "Sorry, the AI summarization service is temporarily unavailable. Please try again later.";
+  }
+};
+
 module.exports = {
   analyzeBugAndGenerateTags,
   suggestBugFix,
+  findDuplicateBugs,
+  summarizeBug,
 };
