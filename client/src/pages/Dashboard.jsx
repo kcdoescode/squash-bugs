@@ -1394,7 +1394,7 @@ Based on this information, please:
                               ) : (
                                 <>
                                   <Sparkles size={12} />
-                                  <span>TL;DR</span>
+                                  <span>Summarize</span>
                                 </>
                               )}
                             </button>
@@ -1410,7 +1410,7 @@ Based on this information, please:
                             <div className="flex items-center justify-between gap-2 mb-1">
                               <span className="inline-flex items-center gap-1.5 text-[10px] md:text-xs font-bold uppercase tracking-wider text-purple-700">
                                 <Sparkles size={12} />
-                                <span>AI TL;DR</span>
+                                <span>AI Summary</span>
                               </span>
                               <button
                                 type="button"
