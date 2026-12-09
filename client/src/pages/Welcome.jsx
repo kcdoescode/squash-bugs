@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, Sparkles, PlayCircle, Loader2 } from 'lucide-react';
+import { Disc, Play, PlayCircle, Loader2 } from 'lucide-react';
 import { startDemoSession } from '../config/api';
 import DemoVideoModal from '../components/DemoVideoModal';
 
@@ -91,7 +91,7 @@ export default function Welcome() {
                 </>
               ) : (
                 <>
-                  <Sparkles size={16} />
+                  <Play size={15} />
                   <span>Try Live Demo</span>
                 </>
               )}

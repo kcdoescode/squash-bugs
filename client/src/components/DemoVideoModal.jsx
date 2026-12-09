@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { X, Video, ExternalLink, Sparkles, Loader2 } from 'lucide-react';
+import { X, Video, ExternalLink, Play, Loader2 } from 'lucide-react';
 import { DEMO_VIDEO_URL, getEmbedVideoUrl } from '../config/api';
 
 export default function DemoVideoModal({
@@ -117,7 +117,7 @@ export default function DemoVideoModal({
           ) : (
             <div className="bg-[#F9F7F3] p-6 sm:p-9 rounded-2xl border border-dashed border-[#DCD6CA] text-center space-y-5">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-[#E8E3D9] flex items-center justify-center text-[#DFA142]">
-                <Sparkles size={24} />
+                <Play size={22} />
               </div>
               <div className="space-y-2 max-w-lg mx-auto">
                 <h3 className="text-lg sm:text-xl font-semibold text-[#1A1918]">
@@ -146,7 +146,7 @@ export default function DemoVideoModal({
                     </>
                   ) : (
                     <>
-                      <Sparkles size={16} className="text-[#DFA142]" />
+                      <Play size={15} className="text-[#DFA142]" />
                       <span>Try Live Demo Instead</span>
                     </>
                   )}

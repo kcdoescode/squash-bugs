@@ -36,10 +36,26 @@ const bugSchema = new mongoose.Schema({
     ref: 'Organization',
     required: true
   },
+  projectId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Project',
+    default: null
+  },
+  source: {
+    type: String,
+    enum: ['Manual', 'Auto-Captured'],
+    default: 'Manual'
+  },
+  pageUrl: {
+    type: String,
+    default: '',
+    trim: true
+  },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: false,
+    default: null
   },
   assignedTo: {
     type: mongoose.Schema.Types.ObjectId,

@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Bug = require('../models/Bug');
 const User = require('../models/User');
+const Project = require('../models/Project');
 const {
   analyzeBugAndGenerateTags,
   suggestBugFix,
@@ -13,7 +14,33 @@ const populateBugDetails = (query) =>
   query
     .populate('createdBy', 'name email')
     .populate('assignedTo', 'name email')
-    .populate('comments.createdBy', 'name email');
+    .populate('comments.createdBy', 'name email')
+    .populate('projectId', 'name key liveUrl repoUrl');
+
+const resolveProjectId = async (projectId, organizationId) => {
+  if (projectId === '' || projectId === null) {
+    return { value: null };
+  }
+
+  if (projectId === undefined) {
+    return { value: undefined };
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(projectId)) {
+    return { error: 'Invalid project ID' };
+  }
+
+  const project = await Project.findOne({
+    _id: projectId,
+    organizationId,
+  }).select('_id');
+
+  if (!project) {
+    return { error: 'Selected project does not belong to this workspace' };
+  }
+
+  return { value: project._id };
+};
 
 const resolveAssignedUserId = async (assignedTo, organizationId) => {
   if (assignedTo === '' || assignedTo === null) {
@@ -53,7 +80,7 @@ const getBugs = async (req, res) => {
 
 const createBug = async (req, res) => {
   try {
-    const { title, description, priority, image, assignedTo } = req.body;
+    const { title, description, priority, image, assignedTo, projectId, pageUrl } = req.body;
 
     const hasAssignee =
       assignedTo !== undefined && assignedTo !== null && assignedTo !== '';
@@ -68,12 +95,17 @@ const createBug = async (req, res) => {
       });
     }
 
-    const { value: resolvedAssignee, error: assigneeError } = await resolveAssignedUserId(
-      assignedTo,
-      req.user.organizationId
-    );
+    const [{ value: resolvedAssignee, error: assigneeError }, { value: resolvedProjectId, error: projectError }] =
+      await Promise.all([
+        resolveAssignedUserId(assignedTo, req.user.organizationId),
+        resolveProjectId(projectId, req.user.organizationId),
+      ]);
+
     if (assigneeError) {
       return res.status(400).json({ message: assigneeError });
+    }
+    if (projectError) {
+      return res.status(400).json({ message: projectError });
     }
 
     // 1. Upload Image to Cloudinary (If provided)
@@ -96,6 +128,8 @@ const createBug = async (req, res) => {
       imageUrl,
       tags: [],
       organizationId: req.user.organizationId,
+      projectId: resolvedProjectId ?? null,
+      pageUrl: typeof pageUrl === 'string' ? pageUrl.trim() : '',
       createdBy: req.user._id,
       assignedTo: resolvedAssignee ?? null
     });
@@ -134,6 +168,22 @@ const updateBug = async (req, res) => {
     const updateData = { ...req.body };
     delete updateData.organizationId;
     delete updateData.createdBy;
+    delete updateData.source;
+
+    if (req.body.projectId !== undefined) {
+      const { value: resolvedProjectId, error: projectError } = await resolveProjectId(
+        req.body.projectId,
+        req.user.organizationId
+      );
+      if (projectError) {
+        return res.status(400).json({ message: projectError });
+      }
+      updateData.projectId = resolvedProjectId;
+    }
+
+    if (req.body.pageUrl !== undefined) {
+      updateData.pageUrl = typeof req.body.pageUrl === 'string' ? req.body.pageUrl.trim() : '';
+    }
 
     if (req.body.assignedTo !== undefined) {
       if (req.user.role !== 'Admin') {
@@ -194,7 +244,9 @@ const deleteBug = async (req, res) => {
       return res.status(403).json({ message: 'Unauthorized across organizations' });
     }
 
-    if (bug.createdBy.toString() !== req.user._id.toString() && req.user.role !== 'Admin') {
+    const isOwner = bug.createdBy?.toString() === req.user._id.toString();
+    const isUnowned = !bug.createdBy;
+    if (!isOwner && !isUnowned && req.user.role !== 'Admin') {
       return res.status(403).json({ message: 'Not authorized to delete this bug' });
     }
 

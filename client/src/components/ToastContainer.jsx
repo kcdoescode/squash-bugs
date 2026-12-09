@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { CheckCircle2, AlertCircle, Sparkles, Info, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Terminal, Info, X } from 'lucide-react';
 
 const TOAST_STYLES = {
   success: {
@@ -13,7 +13,7 @@ const TOAST_STYLES = {
     dotClass: 'bg-red-500',
   },
   ai: {
-    icon: Sparkles,
+    icon: Terminal,
     iconClass: 'text-[#DFA142]',
     dotClass: 'bg-[#DFA142]',
   },

@@ -7,7 +7,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  Sparkles,
+  Play,
   PlayCircle,
 } from 'lucide-react';
 import { API_BASE_URL, startDemoSession } from '../config/api';
@@ -190,7 +190,7 @@ export default function Login() {
                 </>
               ) : (
                 <>
-                  <Sparkles size={15} />
+                  <Play size={14} />
                   <span>Just reviewing? Try 1-Click Live Demo</span>
                 </>
               )}

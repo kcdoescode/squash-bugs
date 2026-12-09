@@ -3,6 +3,8 @@ const crypto = require('crypto');
 const Organization = require('../models/Organization');
 const User = require('../models/User');
 const Bug = require('../models/Bug');
+const Project = require('../models/Project');
+const { generateProjectApiKey } = require('../controllers/projectController');
 
 const DEMO_ORG_NAME = 'RetroStudio Demo';
 const DEMO_INVITE_CODE = 'DEMO2026';
@@ -81,7 +83,38 @@ const ensureDemoEntities = async () => {
   return { org, adminUser: alex, priya, marcus };
 };
 
-const buildSampleBugs = ({ orgId, adminUser, priya, marcus }) => {
+const buildSampleProjects = ({ orgId, createdBy }) => [
+  {
+    name: 'Web Storefront',
+    key: 'WEB',
+    liveUrl: 'https://store.retrostudio.app',
+    repoUrl: 'https://github.com/retrostudio/web-storefront',
+    apiKey: generateProjectApiKey(),
+    organizationId: orgId,
+    createdBy,
+  },
+  {
+    name: 'Mobile App',
+    key: 'MOB',
+    liveUrl: 'https://m.retrostudio.app',
+    repoUrl: 'https://github.com/retrostudio/mobile-app',
+    apiKey: generateProjectApiKey(),
+    organizationId: orgId,
+    createdBy,
+  },
+  {
+    name: 'Payments API',
+    key: 'PAY',
+    liveUrl: 'https://api.retrostudio.app',
+    repoUrl: 'https://github.com/retrostudio/payments-api',
+    apiKey: generateProjectApiKey(),
+    organizationId: orgId,
+    createdBy,
+  },
+];
+
+const buildSampleBugs = ({ orgId, adminUser, priya, marcus, projects }) => {
+  const [webProject, mobileProject, paymentsProject] = projects;
   const now = Date.now();
   const hoursAgo = (hours) => new Date(now - hours * 60 * 60 * 1000);
 
@@ -92,9 +125,12 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus }) => {
         "When customers tap 'Complete Purchase' on iOS Safari 17+ after autofilling their shipping address, the button enters a disabled spinner state and never triggers the payment intent request. Network inspection shows the touch event handler throws an unhandled TypeError inside the form validation hook when Apple Pay availability is checked asynchronously. Refreshing the checkout page clears the form state and forces users to re-enter their card details.",
       status: 'To Do',
       priority: 'Critical',
-      tags: ['Frontend', 'Mobile', 'Checkout'],
+      source: 'Auto-Captured',
+      pageUrl: 'https://store.retrostudio.app/checkout',
+      tags: ['Auto-Captured', 'Frontend', 'Mobile', 'Checkout'],
       organizationId: orgId,
-      createdBy: adminUser._id,
+      projectId: webProject._id,
+      createdBy: null,
       assignedTo: priya._id,
       comments: [
         {
@@ -112,8 +148,11 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus }) => {
         'If a user leaves their dashboard tab open overnight and clicks any board card after 24 hours, the background token validation returns 401 without redirecting to login or surfacing an error banner. Pending mutations appear stuck until the user manually reloads the browser window.',
       status: 'To Do',
       priority: 'High',
+      source: 'Manual',
+      pageUrl: 'https://m.retrostudio.app/account/session',
       tags: ['Auth', 'Security', 'Backend'],
       organizationId: orgId,
+      projectId: mobileProject._id,
       createdBy: marcus._id,
       assignedTo: null,
       comments: [],
@@ -126,8 +165,11 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus }) => {
         'Tooltip labels rendered over light-cream empty-state badges use muted beige text on a #FDF8EE surface, falling below WCAG AA contrast guidelines on low-brightness laptop displays.',
       status: 'To Do',
       priority: 'Low',
+      source: 'Manual',
+      pageUrl: 'https://store.retrostudio.app/wishlist',
       tags: ['UI', 'Accessibility'],
       organizationId: orgId,
+      projectId: webProject._id,
       createdBy: priya._id,
       assignedTo: adminUser._id,
       comments: [],
@@ -140,9 +182,12 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus }) => {
         'When the billing provider retries an invoice.payment_succeeded webhook within 500ms during network spikes, our webhook handler processes both deliveries concurrently because there is no idempotency check on the event ID. Two annual plan customers were billed twice before the second transaction settled.',
       status: 'In Progress',
       priority: 'Critical',
-      tags: ['Payments', 'API', 'Backend'],
+      source: 'Auto-Captured',
+      pageUrl: 'https://api.retrostudio.app/v1/webhooks/stripe',
+      tags: ['Auto-Captured', 'Payments', 'API', 'Backend'],
       organizationId: orgId,
-      createdBy: adminUser._id,
+      projectId: paymentsProject._id,
+      createdBy: null,
       assignedTo: marcus._id,
       comments: [
         {
@@ -165,8 +210,11 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus }) => {
         'Exporting the sprint bug report generates unquoted CSV cells, causing descriptions with commas or line breaks to spill across adjacent columns when opened in Excel and Google Sheets.',
       status: 'In Progress',
       priority: 'Medium',
+      source: 'Manual',
+      pageUrl: 'https://api.retrostudio.app/reports/export',
       tags: ['Export', 'Data'],
       organizationId: orgId,
+      projectId: paymentsProject._id,
       createdBy: marcus._id,
       assignedTo: adminUser._id,
       comments: [],
@@ -179,8 +227,11 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus }) => {
         'Dragging a card between columns briefly snaps the card back to its previous column before the PUT /api/bugs/:id response resolves, causing visual flicker on throttled 3G connections.',
       status: 'Squashed',
       priority: 'High',
+      source: 'Manual',
+      pageUrl: 'https://m.retrostudio.app/board',
       tags: ['Frontend', 'UX'],
       organizationId: orgId,
+      projectId: mobileProject._id,
       createdBy: adminUser._id,
       assignedTo: priya._id,
       comments: [
@@ -196,18 +247,38 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus }) => {
   ];
 };
 
+const seedDemoProjectsAndBugs = async ({ orgId, adminUser, priya, marcus }) => {
+  await Bug.deleteMany({ organizationId: orgId });
+  await Project.deleteMany({ organizationId: orgId });
+
+  const insertedProjects = await Project.insertMany(
+    buildSampleProjects({ orgId, createdBy: adminUser._id })
+  );
+
+  const sampleBugs = buildSampleBugs({
+    orgId,
+    adminUser,
+    priya,
+    marcus,
+    projects: insertedProjects,
+  });
+  await Bug.insertMany(sampleBugs);
+};
+
 const ensureDemoWorkspace = async () => {
   const { org, adminUser, priya, marcus } = await ensureDemoEntities();
-  const existingBugCount = await Bug.countDocuments({ organizationId: org._id });
+  const [existingBugCount, existingProjectCount] = await Promise.all([
+    Bug.countDocuments({ organizationId: org._id }),
+    Project.countDocuments({ organizationId: org._id }),
+  ]);
 
-  if (existingBugCount === 0) {
-    const sampleBugs = buildSampleBugs({
+  if (existingProjectCount === 0 || existingBugCount === 0) {
+    await seedDemoProjectsAndBugs({
       orgId: org._id,
       adminUser,
       priya,
       marcus,
     });
-    await Bug.insertMany(sampleBugs);
   }
 
   return { org, adminUser };
@@ -215,15 +286,12 @@ const ensureDemoWorkspace = async () => {
 
 const resetDemoWorkspace = async () => {
   const { org, adminUser, priya, marcus } = await ensureDemoEntities();
-  await Bug.deleteMany({ organizationId: org._id });
-
-  const sampleBugs = buildSampleBugs({
+  await seedDemoProjectsAndBugs({
     orgId: org._id,
     adminUser,
     priya,
     marcus,
   });
-  await Bug.insertMany(sampleBugs);
 
   return { org, adminUser };
 };

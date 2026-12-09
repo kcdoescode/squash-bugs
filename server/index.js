@@ -5,6 +5,8 @@ const connectDB = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const bugRoutes = require('./routes/bugRoutes');
 const orgRoutes = require('./routes/orgRoutes');
+const projectRoutes = require('./routes/projectRoutes');
+const { ingestExternalBug } = require('./controllers/projectController');
 
 // Load environment variables
 dotenv.config();
@@ -43,8 +45,18 @@ const corsOptions = {
     return callback(new Error('Not allowed by CORS'));
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-project-key'],
 };
+
+const ingestCors = cors({
+  origin: '*',
+  methods: ['POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'x-project-key'],
+});
+
+// Public Live Crash Capture webhook (permissive CORS for external websites)
+app.options('/api/ingest', ingestCors);
+app.post('/api/ingest', ingestCors, express.json({ limit: '1mb' }), ingestExternalBug);
 
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '50mb' }));
@@ -52,6 +64,7 @@ app.use(express.json({ limit: '50mb' }));
 app.use('/api/auth', authRoutes); 
 app.use('/api/bugs', bugRoutes);
 app.use('/api/org', orgRoutes);
+app.use('/api/projects', projectRoutes);
 
 // A simple test route
 app.get('/', (req, res) => {

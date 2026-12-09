@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Disc, LogOut, Plus, Bug as BugIcon, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Sparkles, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Upload, Users, ArrowUpDown, UserCheck, AlertTriangle, Loader2, RotateCcw } from 'lucide-react';
+import { Disc, LogOut, Plus, Bug as BugIcon, CheckCircle2, Copy, Check, ArrowRight, MessageSquare, MessageSquarePlus, Bot, Terminal, Code2, AlignLeft, Layers, Compass, User as UserIcon, Edit2, Save, X, Search, Filter, Clock, Hash, Trash2, Image as ImageIcon, Upload, Users, ArrowUpDown, UserCheck, AlertTriangle, Loader2, RotateCcw, FolderKanban, Plug, Globe, FolderGit2, ExternalLink, Radio } from 'lucide-react';
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
 import TeamModal from '../components/TeamModal';
 import ToastContainer from '../components/ToastContainer';
 import ConfirmModal from '../components/ConfirmModal';
 import SquashConfetti from '../components/SquashConfetti';
+import ProjectModal from '../components/ProjectModal';
+import ConnectProjectModal from '../components/ConnectProjectModal';
 
 const PRIORITY_RANK = {
   Critical: 4,
@@ -24,7 +26,7 @@ const EXTERNAL_AI_PROVIDERS = [
   {
     name: 'Gemini',
     url: 'https://gemini.google.com/',
-    icon: Sparkles,
+    icon: Compass,
     iconClass: 'text-blue-600',
   },
   {
@@ -46,6 +48,20 @@ const isWorkspaceRemovalError = (status, data) =>
   status === 403 &&
   typeof data?.message === 'string' &&
   data.message.toLowerCase().includes('no longer a member');
+
+const getBugProjectId = (bug) => {
+  if (!bug?.projectId) return '';
+  return typeof bug.projectId === 'object' ? bug.projectId._id : bug.projectId;
+};
+
+const resolveBugProject = (bug, projectsList) => {
+  if (!bug?.projectId) return null;
+  if (typeof bug.projectId === 'object' && bug.projectId.name) {
+    return bug.projectId;
+  }
+  const targetId = getBugProjectId(bug);
+  return projectsList.find((project) => project._id === targetId) || null;
+};
 
 const PRIORITY_BADGE_STYLES = {
   Critical: 'bg-red-50 text-red-700 border border-red-200/80',
@@ -92,7 +108,7 @@ const BugCardTags = ({ tags, isTagging, wrapperClassName = '' }) => {
     return (
       <div className="flex flex-wrap gap-1.5 mb-2.5">
         <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 bg-[#FDF6E9] text-[#9A6B22] border border-[#EED9B3] rounded-md animate-pulse">
-          <Sparkles size={10} />
+          <Terminal size={10} />
           <span>AI tagging...</span>
         </span>
       </div>
@@ -164,12 +180,17 @@ export default function Dashboard() {
   
   const [selectedBug, setSelectedBug] = useState(null);
   const [isEditingBug, setIsEditingBug] = useState(false);
-  const [editBugData, setEditBugData] = useState({ title: '', description: '', priority: '', assignedTo: '' });
+  const [editBugData, setEditBugData] = useState({ title: '', description: '', priority: '', assignedTo: '', projectId: '', pageUrl: '' });
   const [bugIdCopied, setBugIdCopied] = useState(false);
 
   const [members, setMembers] = useState([]);
   const [workspaceInfo, setWorkspaceInfo] = useState(null);
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
+
+  const [projects, setProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState('all');
+  const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
+  const [connectingProject, setConnectingProject] = useState(null);
   
   // NEW: Comment States
   const [newComment, setNewComment] = useState('');
@@ -190,7 +211,7 @@ export default function Dashboard() {
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [summaryError, setSummaryError] = useState('');
   
-  const [newBug, setNewBug] = useState({ title: '', description: '', priority: 'Medium', assignedTo: '' });
+  const [newBug, setNewBug] = useState({ title: '', description: '', priority: 'Medium', assignedTo: '', projectId: '', pageUrl: '' });
   const [imagePreview, setImagePreview] = useState(null); 
   const [isCreatingBug, setIsCreatingBug] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -249,7 +270,10 @@ export default function Dashboard() {
       if (response.ok) {
         closeExpandedBug();
         setIsTeamModalOpen(false);
-        await Promise.all([fetchBugs(), fetchMembers()]);
+        setIsProjectModalOpen(false);
+        setConnectingProject(null);
+        setSelectedProjectId('all');
+        await Promise.all([fetchBugs(), fetchMembers(), fetchProjects()]);
         addToast('Demo workspace restored to fresh sample data!', 'success');
       } else {
         const errorData = await response.json().catch(() => ({}));
@@ -283,8 +307,83 @@ export default function Dashboard() {
       setUser(parsedUser);
       fetchBugs(); 
       fetchMembers();
+      fetchProjects();
     }
   }, [navigate]);
+
+  const fetchProjects = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/projects`, {
+        headers: getAuthHeaders(),
+      });
+      if (await handleWorkspaceRemovalIfForbidden(response)) return;
+      if (response.ok) {
+        const data = await response.json();
+        setProjects(data);
+        setSelectedProjectId((prev) =>
+          prev === 'all' || data.some((project) => project._id === prev) ? prev : 'all'
+        );
+        setConnectingProject((prev) =>
+          prev ? data.find((project) => project._id === prev._id) || null : null
+        );
+      }
+    } catch (error) {
+      console.error('Failed to fetch projects', error);
+    }
+  };
+
+  const handleProjectCreated = (createdProject) => {
+    setProjects((prev) => [...prev, createdProject]);
+    setSelectedProjectId(createdProject._id);
+  };
+
+  const handleProjectUpdated = (updatedProject) => {
+    setProjects((prev) =>
+      prev.map((project) => (project._id === updatedProject._id ? updatedProject : project))
+    );
+    setConnectingProject((prev) =>
+      prev && prev._id === updatedProject._id ? updatedProject : prev
+    );
+    const projectSummary = {
+      _id: updatedProject._id,
+      name: updatedProject.name,
+      key: updatedProject.key,
+      liveUrl: updatedProject.liveUrl,
+      repoUrl: updatedProject.repoUrl,
+    };
+    setBugs((prev) =>
+      prev.map((bug) =>
+        getBugProjectId(bug) === updatedProject._id ? { ...bug, projectId: projectSummary } : bug
+      )
+    );
+    setSelectedBug((prev) =>
+      prev && getBugProjectId(prev) === updatedProject._id
+        ? { ...prev, projectId: projectSummary }
+        : prev
+    );
+  };
+
+  const handleProjectDeleted = (deletedProjectId) => {
+    setProjects((prev) => prev.filter((project) => project._id !== deletedProjectId));
+    setSelectedProjectId((prev) => (prev === deletedProjectId ? 'all' : prev));
+    setConnectingProject(null);
+    setBugs((prev) =>
+      prev.map((bug) =>
+        getBugProjectId(bug) === deletedProjectId ? { ...bug, projectId: null } : bug
+      )
+    );
+    setSelectedBug((prev) =>
+      prev && getBugProjectId(prev) === deletedProjectId ? { ...prev, projectId: null } : prev
+    );
+  };
+
+  const handleTestBugCaptured = (capturedBug) => {
+    setBugs((prev) => [capturedBug, ...prev.filter((bug) => bug._id !== capturedBug._id)]);
+    setTaggingBugIds((prev) =>
+      prev.includes(capturedBug._id) ? prev : [...prev, capturedBug._id]
+    );
+    scheduleTagSyncCheck(capturedBug._id, 3000, false);
+  };
 
   const fetchBugs = async () => {
     try {
@@ -372,6 +471,10 @@ export default function Dashboard() {
 
   const openNewBugModal = () => {
       resetDuplicateCheck();
+      setNewBug((prev) => ({
+        ...prev,
+        projectId: selectedProjectId !== 'all' ? selectedProjectId : '',
+      }));
       setIsNewBugModalOpen(true);
   };
 
@@ -480,6 +583,7 @@ export default function Dashboard() {
         body: JSON.stringify({
             ...newBug,
             assignedTo: newBug.assignedTo || null,
+            projectId: newBug.projectId || null,
             image: imagePreview 
         }),
       });
@@ -493,7 +597,14 @@ export default function Dashboard() {
           prev.includes(createdBug._id) ? prev : [...prev, createdBug._id]
         );
         closeNewBugModal();
-        setNewBug({ title: '', description: '', priority: 'Medium', assignedTo: '' });
+        setNewBug({
+          title: '',
+          description: '',
+          priority: 'Medium',
+          assignedTo: '',
+          projectId: selectedProjectId !== 'all' ? selectedProjectId : '',
+          pageUrl: '',
+        });
         setImagePreview(null);
         addToast('Bug reported! AI is tagging it in the background.', 'ai');
         scheduleTagSyncCheck(createdBug._id, 3000, false);
@@ -617,6 +728,8 @@ export default function Dashboard() {
           title: editBugData.title,
           description: editBugData.description,
           priority: editBugData.priority,
+          projectId: editBugData.projectId || null,
+          pageUrl: editBugData.pageUrl || '',
         };
 
         if (canModifyAssignee) {
@@ -916,6 +1029,8 @@ Based on this information, please:
         description: bug.description,
         priority: bug.priority,
         assignedTo: bug.assignedTo?._id || '',
+        projectId: getBugProjectId(bug),
+        pageUrl: bug.pageUrl || '',
       });
   };
 
@@ -934,7 +1049,17 @@ Based on this information, please:
 
   if (!user) return null;
 
-  const allTags = Array.from(new Set(bugs.flatMap(bug => bug.tags || []))).sort();
+  const activeProject =
+    selectedProjectId === 'all'
+      ? null
+      : projects.find((project) => project._id === selectedProjectId) || null;
+
+  const projectScopedBugs =
+    selectedProjectId === 'all'
+      ? bugs
+      : bugs.filter((bug) => getBugProjectId(bug) === selectedProjectId);
+
+  const allTags = Array.from(new Set(projectScopedBugs.flatMap(bug => bug.tags || []))).sort();
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -949,7 +1074,7 @@ Based on this information, please:
     setAssignedToMe(false);
   };
 
-  const filteredBugs = bugs
+  const filteredBugs = projectScopedBugs
     .filter(bug => {
       const query = searchQuery.toLowerCase();
       const matchesSearch = 
@@ -978,12 +1103,12 @@ Based on this information, please:
   const inProgressBugs = filteredBugs.filter(b => b.status === 'In Progress');
   const squashedBugs = filteredBugs.filter(b => b.status === 'Squashed');
 
-  const totalBugsCount = bugs.length;
-  const inProgressCount = bugs.filter((b) => b.status === 'In Progress').length;
-  const criticalOpenCount = bugs.filter(
+  const totalBugsCount = projectScopedBugs.length;
+  const inProgressCount = projectScopedBugs.filter((b) => b.status === 'In Progress').length;
+  const criticalOpenCount = projectScopedBugs.filter(
     (b) => b.priority === 'Critical' && b.status !== 'Squashed'
   ).length;
-  const squashedCount = bugs.filter((b) => b.status === 'Squashed').length;
+  const squashedCount = projectScopedBugs.filter((b) => b.status === 'Squashed').length;
   const squashRate =
     totalBugsCount > 0 ? Math.round((squashedCount / totalBugsCount) * 100) : 0;
 
@@ -1012,7 +1137,7 @@ Based on this information, please:
       status: 'Squashed',
       bugs: squashedBugs,
       dotClass: 'bg-[#16A34A]',
-      emptyIcon: Sparkles,
+      emptyIcon: CheckCircle2,
       emptyMessage: 'No squashed bugs yet — time to squash one!',
       skeletonCount: 1,
       quickAction: null,
@@ -1114,7 +1239,7 @@ Based on this information, please:
         {(user?.isDemo || user?.email === 'demo@squashbugs.app') && (
           <div className="mb-5 px-4 py-3 rounded-2xl bg-[#FDF6E9] border border-[#EED9B3] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-[#57534E]">
-              <Sparkles size={16} className="text-[#DFA142] shrink-0 mt-0.5 sm:mt-0" />
+              <Terminal size={16} className="text-[#DFA142] shrink-0 mt-0.5 sm:mt-0" />
               <span>
                 <strong className="font-semibold text-[#1A1918]">Live Demo Mode</strong> — Feel free to drag cards, test AI tools, or inspect team controls.
               </span>
@@ -1137,6 +1262,145 @@ Based on this information, please:
                 <span>Create Workspace</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Project Tab Strip */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar mb-3 pb-0.5">
+          <button
+            type="button"
+            onClick={() => setSelectedProjectId('all')}
+            className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              selectedProjectId === 'all'
+                ? 'bg-[#1A1918] text-white border-[#1A1918]'
+                : 'bg-white border-[#E8E3D9] text-[#57534E] hover:border-[#1A1918]/30 hover:text-[#1A1918]'
+            }`}
+          >
+            <FolderKanban size={14} />
+            <span>All Projects</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                selectedProjectId === 'all'
+                  ? 'bg-white/15 text-white'
+                  : 'bg-[#F4F1EA] text-[#57534E]'
+              }`}
+            >
+              {bugs.length}
+            </span>
+          </button>
+
+          {projects.map((project) => {
+            const isSelected = selectedProjectId === project._id;
+            const projectBugCount = bugs.filter(
+              (bug) => getBugProjectId(bug) === project._id
+            ).length;
+
+            return (
+              <div
+                key={project._id}
+                className={`shrink-0 inline-flex items-center rounded-full border transition-colors ${
+                  isSelected
+                    ? 'bg-[#1A1918] text-white border-[#1A1918]'
+                    : 'bg-white border-[#E8E3D9] text-[#57534E] hover:border-[#1A1918]/30 hover:text-[#1A1918]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedProjectId(project._id)}
+                  className={`inline-flex items-center gap-1.5 ${
+                    isSelected ? 'pl-3 pr-2' : 'px-3.5'
+                  } py-2 text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer`}
+                >
+                  <span
+                    className={`font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                      isSelected
+                        ? 'bg-[#DFA142] text-[#1A1918]'
+                        : 'bg-[#F4F1EA] text-[#1A1918]'
+                    }`}
+                  >
+                    {project.key}
+                  </span>
+                  <span>{project.name}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                      isSelected
+                        ? 'bg-white/15 text-white'
+                        : 'bg-[#F4F1EA] text-[#57534E]'
+                    }`}
+                  >
+                    {projectBugCount}
+                  </span>
+                </button>
+
+                {isSelected && (
+                  <button
+                    type="button"
+                    onClick={() => setConnectingProject(project)}
+                    title={`Connect App / SDK for ${project.name}`}
+                    aria-label={`Connect App / SDK for ${project.name}`}
+                    className="mr-1.5 w-6 h-6 rounded-full bg-white/15 hover:bg-[#DFA142] hover:text-[#1A1918] text-white flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <Plug size={12} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setIsProjectModalOpen(true)}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-dashed border-[#D6CFC2] hover:border-[#1A1918] bg-white/70 hover:bg-white text-xs sm:text-sm font-medium text-[#57534E] hover:text-[#1A1918] transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Plus size={14} />
+            <span>New Project</span>
+          </button>
+        </div>
+
+        {/* Selected Project Info Bar */}
+        {activeProject && (
+          <div className="mb-4 px-4 py-2.5 rounded-2xl bg-white border border-[#E8E3D9] shadow-[0_1px_2px_rgba(26,25,24,0.03)] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+              <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#F4F1EA] border border-[#E8E3D9] text-[#1A1918]">
+                {activeProject.key}
+              </span>
+              <span className="text-sm font-semibold text-[#1A1918] truncate">
+                {activeProject.name}
+              </span>
+              {activeProject.liveUrl && (
+                <a
+                  href={activeProject.liveUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#57534E] hover:text-[#1A1918] transition-colors"
+                >
+                  <Globe size={12} />
+                  <span>Live App</span>
+                  <ExternalLink size={11} />
+                </a>
+              )}
+              {activeProject.repoUrl && (
+                <a
+                  href={activeProject.repoUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#57534E] hover:text-[#1A1918] transition-colors"
+                >
+                  <FolderGit2 size={12} />
+                  <span>Repo</span>
+                  <ExternalLink size={11} />
+                </a>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setConnectingProject(activeProject)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FDF6E9] hover:bg-[#F9ECD4] border border-[#EED9B3] text-[#8F6018] text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <Plug size={13} />
+              <span>Connect App / SDK</span>
+            </button>
           </div>
         )}
 
@@ -1400,13 +1664,16 @@ Based on this information, please:
               ) : col.bugs.length === 0 ? (
                 <EmptyColumnState
                   hasActiveFilters={hasActiveFilters}
-                  hasAnyBugs={bugs.length > 0}
+                  hasAnyBugs={projectScopedBugs.length > 0}
                   onClearFilters={clearFilters}
                   icon={col.emptyIcon}
                   message={col.emptyMessage}
                 />
               ) : (
-                col.bugs.map((bug) => (
+                col.bugs.map((bug) => {
+                  const bugProject = resolveBugProject(bug, projects);
+
+                  return (
                   <div
                     key={bug._id}
                     draggable
@@ -1422,13 +1689,26 @@ Based on this information, please:
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2.5">
-                      <span
-                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
-                          PRIORITY_BADGE_STYLES[bug.priority] || PRIORITY_BADGE_STYLES.Medium
-                        }`}
-                      >
-                        {bug.priority}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span
+                          className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                            PRIORITY_BADGE_STYLES[bug.priority] || PRIORITY_BADGE_STYLES.Medium
+                          }`}
+                        >
+                          {bug.priority}
+                        </span>
+                        {selectedProjectId === 'all' && bugProject?.key && (
+                          <span className="bg-[#1A1918]/5 text-[#1A1918] font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded">
+                            {bugProject.key}
+                          </span>
+                        )}
+                        {bug.source === 'Auto-Captured' && (
+                          <span className="inline-flex items-center gap-1 bg-[#FDF6E9] border border-[#EED9B3] text-[#8F6018] text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase tracking-wide">
+                            <Radio size={10} />
+                            <span>AUTO</span>
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[11px] font-medium text-[#8C8982] inline-flex items-center gap-1 tabular-nums shrink-0">
                         <Clock size={11} />
                         <span>{timeAgo(col.isSquashed ? bug.updatedAt : bug.createdAt)}</span>
@@ -1454,15 +1734,27 @@ Based on this information, please:
                         <div className="flex items-center gap-2 min-w-0">
                           {bug.assignedTo ? (
                             <BugAssigneePill assignee={bug.assignedTo} />
+                          ) : bug.createdBy ? (
+                            <div className="flex items-center gap-1.5 text-[#78756E] min-w-0">
+                              <UserIcon size={12} className="shrink-0 text-[#8C8982]" />
+                              <span className="text-[11px] font-medium truncate">
+                                {bug.createdBy.name}
+                              </span>
+                            </div>
+                          ) : bug.source === 'Auto-Captured' ? (
+                            <div className="flex items-center gap-1.5 text-[#8F6018] min-w-0">
+                              <Radio size={12} className="shrink-0" />
+                              <span className="text-[11px] font-medium truncate">
+                                SDK Auto-Capture
+                              </span>
+                            </div>
                           ) : (
-                            bug.createdBy && (
-                              <div className="flex items-center gap-1.5 text-[#78756E] min-w-0">
-                                <UserIcon size={12} className="shrink-0 text-[#8C8982]" />
-                                <span className="text-[11px] font-medium truncate">
-                                  {bug.createdBy.name}
-                                </span>
-                              </div>
-                            )
+                            <div className="flex items-center gap-1.5 text-[#78756E] min-w-0">
+                              <UserIcon size={12} className="shrink-0 text-[#8C8982]" />
+                              <span className="text-[11px] font-medium truncate">
+                                Workspace Member
+                              </span>
+                            </div>
                           )}
 
                           {bug.comments?.length > 0 && (
@@ -1513,7 +1805,8 @@ Based on this information, please:
                       </div>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           ))}
@@ -1613,7 +1906,7 @@ Based on this information, please:
                         </>
                       ) : (
                         <>
-                          <Sparkles size={13} className="text-[#DFA142]" />
+                          <Layers size={13} className="text-[#DFA142]" />
                           <span>Check Duplicates</span>
                         </>
                       )}
@@ -1732,6 +2025,48 @@ Based on this information, please:
                         <option value={user?._id}>Me ({user?.name})</option>
                       )}
                     </select>
+                  </div>
+                </div>
+
+                {/* Project & Page URL Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label
+                      htmlFor="new-bug-project"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-1.5"
+                    >
+                      Project
+                    </label>
+                    <select
+                      id="new-bug-project"
+                      value={newBug.projectId}
+                      onChange={(e) => setNewBug({ ...newBug, projectId: e.target.value })}
+                      className="w-full px-3.5 py-2.5 bg-[#F8F6F2] border border-[#E5E0D5] rounded-2xl focus:outline-none focus:border-[#1A1918] focus:bg-white text-sm font-medium text-[#1A1918] transition-colors cursor-pointer"
+                    >
+                      <option value="">General / No Project</option>
+                      {projects.map((project) => (
+                        <option key={project._id} value={project._id}>
+                          [{project.key}] {project.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="new-bug-page-url"
+                      className="block text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] mb-1.5"
+                    >
+                      Page / Route URL
+                    </label>
+                    <input
+                      id="new-bug-page-url"
+                      type="text"
+                      value={newBug.pageUrl}
+                      onChange={(e) => setNewBug({ ...newBug, pageUrl: e.target.value })}
+                      placeholder="https://... (optional)"
+                      className="w-full px-3.5 py-2.5 bg-[#F8F6F2] border border-[#E5E0D5] rounded-2xl focus:outline-none focus:border-[#1A1918] focus:bg-white text-sm text-[#1A1918] placeholder-[#8C8982] transition-colors"
+                    />
                   </div>
                 </div>
 
@@ -1961,7 +2296,9 @@ Based on this information, please:
                           <Edit2 size={14} />
                         </button>
                       )}
-                    {(selectedBug.createdBy?._id === user._id || user.role === 'Admin') && (
+                    {(selectedBug.createdBy?._id === user._id ||
+                      !selectedBug.createdBy ||
+                      user.role === 'Admin') && (
                       <button
                         type="button"
                         onClick={() => handleDeleteBug(selectedBug)}
@@ -2014,13 +2351,114 @@ Based on this information, please:
                 )}
 
                 {/* Structured Key-Value Metadata Card */}
+                {(() => {
+                  const selectedBugProject = resolveBugProject(selectedBug, projects);
+                  const hasExternalPageUrl =
+                    typeof selectedBug.pageUrl === 'string' &&
+                    /^https?:\/\//i.test(selectedBug.pageUrl.trim());
+
+                  return (
                 <div className="bg-[#FAF8F4] rounded-2xl border border-[#ECE8DF] divide-y divide-[#ECE8DF]">
                   <div className="px-4 py-3 flex items-center justify-between gap-3">
                     <span className="text-xs text-[#78756E] shrink-0">Reported by</span>
                     <span className="text-xs font-medium text-[#1A1918] text-right truncate">
-                      {selectedBug.createdBy?.name || 'Team Member'} · {timeAgo(selectedBug.createdAt)}
+                      {selectedBug.createdBy?.name ||
+                        (selectedBug.source === 'Auto-Captured'
+                          ? 'SDK Auto-Capture'
+                          : 'Team Member')}{' '}
+                      · {timeAgo(selectedBug.createdAt)}
                     </span>
                   </div>
+
+                  <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                    <span className="text-xs text-[#78756E] shrink-0">Source</span>
+                    {selectedBug.source === 'Auto-Captured' ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDF6E9] border border-[#EED9B3] text-[#8F6018] text-[11px] font-semibold">
+                        <Radio size={11} />
+                        <span>Auto-Captured</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white border border-[#E8E3D9] text-[#57534E] text-[11px] font-medium">
+                        Manual
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                    <label
+                      htmlFor="expanded-bug-project"
+                      className="text-xs text-[#78756E] shrink-0"
+                    >
+                      Project
+                    </label>
+                    {isEditingBug ? (
+                      <select
+                        id="expanded-bug-project"
+                        value={editBugData.projectId}
+                        onChange={(e) =>
+                          setEditBugData({ ...editBugData, projectId: e.target.value })
+                        }
+                        className="px-3 py-1 bg-white border border-[#E5E0D5] hover:border-[#1A1918]/30 rounded-full focus:outline-none focus:border-[#1A1918] text-[#1A1918] text-xs font-medium cursor-pointer max-w-[210px]"
+                      >
+                        <option value="">General / No Project</option>
+                        {projects.map((project) => (
+                          <option key={project._id} value={project._id}>
+                            [{project.key}] {project.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : selectedBugProject ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-[#E8E3D9] text-[#1A1918] text-xs font-medium max-w-[220px] truncate">
+                        <span className="font-mono text-[10px] font-semibold text-[#8F6018]">
+                          [{selectedBugProject.key}]
+                        </span>
+                        <span className="truncate">{selectedBugProject.name}</span>
+                      </span>
+                    ) : (
+                      <span className="text-xs text-[#78756E]">General / No Project</span>
+                    )}
+                  </div>
+
+                  {(isEditingBug || selectedBug.pageUrl) && (
+                    <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <label
+                        htmlFor="expanded-bug-page-url"
+                        className="text-xs text-[#78756E] shrink-0"
+                      >
+                        Page URL
+                      </label>
+                      {isEditingBug ? (
+                        <input
+                          id="expanded-bug-page-url"
+                          type="text"
+                          value={editBugData.pageUrl}
+                          onChange={(e) =>
+                            setEditBugData({ ...editBugData, pageUrl: e.target.value })
+                          }
+                          placeholder="https://... (optional)"
+                          className="px-3 py-1 bg-white border border-[#E5E0D5] focus:outline-none focus:border-[#1A1918] rounded-full text-xs text-[#1A1918] w-full max-w-[230px]"
+                        />
+                      ) : hasExternalPageUrl ? (
+                        <a
+                          href={selectedBug.pageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#1A1918] hover:underline truncate max-w-[230px]"
+                          title={selectedBug.pageUrl}
+                        >
+                          <span className="truncate">{selectedBug.pageUrl}</span>
+                          <ExternalLink size={11} className="shrink-0 text-[#78756E]" />
+                        </a>
+                      ) : (
+                        <span
+                          className="text-xs font-mono text-[#57534E] truncate max-w-[230px]"
+                          title={selectedBug.pageUrl}
+                        >
+                          {selectedBug.pageUrl}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   <div className="px-4 py-2.5 flex items-center justify-between gap-3">
                     <label
@@ -2084,7 +2522,7 @@ Based on this information, please:
                             ))
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 bg-[#FDF6E9] text-[#9A6B22] border border-[#EED9B3] rounded-md animate-pulse">
-                              <Sparkles size={10} />
+                              <Terminal size={10} />
                               <span>AI tagging...</span>
                             </span>
                           )}
@@ -2092,6 +2530,8 @@ Based on this information, please:
                       </div>
                     )}
                 </div>
+                  );
+                })()}
 
                 {/* Description Section */}
                 <div>
@@ -2113,7 +2553,7 @@ Based on this information, please:
                           </>
                         ) : (
                           <>
-                            <Sparkles size={12} />
+                            <AlignLeft size={12} />
                             <span>Summarize</span>
                           </>
                         )}
@@ -2129,7 +2569,7 @@ Based on this information, please:
                     <div className="mb-3 p-3.5 rounded-2xl bg-[#FDF6E9] border border-[#EED9B3]">
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#9A6B22]">
-                          <Sparkles size={12} />
+                          <AlignLeft size={12} />
                           <span>AI Summary</span>
                         </span>
                         <button
@@ -2331,7 +2771,7 @@ Based on this information, please:
                         : 'text-[#57534E] hover:text-[#1A1918]'
                     }`}
                   >
-                    <Sparkles size={13} />
+                    <Terminal size={13} />
                     <span>In-App AI</span>
                   </button>
                   <button
@@ -2369,7 +2809,7 @@ Based on this information, please:
                   <div className="flex-1 flex flex-col min-h-0">
                     <div className="flex items-start gap-3 mb-5 shrink-0">
                       <div className="w-9 h-9 rounded-xl bg-[#FDF6E9] border border-[#EED9B3] text-[#9A6B22] flex items-center justify-center shrink-0">
-                        <Sparkles size={17} />
+                        <Terminal size={17} />
                       </div>
                       <div>
                         <h3 className="text-base font-bold text-[#1A1918] tracking-tight">
@@ -2391,7 +2831,7 @@ Based on this information, please:
                           onClick={handleAskAI}
                           className="w-full py-3 px-5 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white text-sm font-semibold transition-colors active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
                         >
-                          <Sparkles size={15} className="text-[#DFA142]" />
+                          <Code2 size={15} className="text-[#DFA142]" />
                           <span>Ask AI for Fix</span>
                         </button>
                       </div>
@@ -2411,7 +2851,7 @@ Based on this information, please:
                       <div className="flex-1 flex flex-col min-h-0">
                         <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
                           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8C8982] inline-flex items-center gap-1.5">
-                            <Sparkles size={12} className="text-[#DFA142]" />
+                            <Code2 size={12} className="text-[#DFA142]" />
                             <span>Suggested Fix</span>
                           </span>
                         </div>
@@ -2572,6 +3012,27 @@ Based on this information, please:
         currentUser={user}
         onInviteCodeUpdated={handleInviteCodeUpdated}
         onMemberRemoved={handleMemberRemoved}
+        onWorkspaceAccessRevoked={handleLogout}
+        onToast={addToast}
+      />
+
+      <ProjectModal
+        isOpen={isProjectModalOpen}
+        onClose={() => setIsProjectModalOpen(false)}
+        onCreated={handleProjectCreated}
+        onWorkspaceAccessRevoked={handleLogout}
+        onToast={addToast}
+      />
+
+      <ConnectProjectModal
+        key={connectingProject?._id || 'connect-modal'}
+        isOpen={Boolean(connectingProject)}
+        project={connectingProject}
+        currentUser={user}
+        onClose={() => setConnectingProject(null)}
+        onProjectUpdated={handleProjectUpdated}
+        onProjectDeleted={handleProjectDeleted}
+        onTestBugCaptured={handleTestBugCaptured}
         onWorkspaceAccessRevoked={handleLogout}
         onToast={addToast}
       />
