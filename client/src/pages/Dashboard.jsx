@@ -2144,6 +2144,8 @@ Based on this information, please:
                           <img
                             src={imagePreview}
                             alt="Screenshot preview"
+                            loading="lazy"
+                            decoding="async"
                             className="max-h-36 rounded-xl object-contain border border-[#E8E3D9] bg-white"
                           />
                           <button
@@ -2688,6 +2690,8 @@ Based on this information, please:
                       <img
                         src={selectedBug.imageUrl}
                         alt="Bug screenshot"
+                        loading="lazy"
+                        decoding="async"
                         className="w-full max-h-72 object-contain hover:opacity-95 transition-opacity cursor-zoom-in"
                       />
                     </a>
