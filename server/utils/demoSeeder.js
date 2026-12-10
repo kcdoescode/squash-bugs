@@ -4,7 +4,10 @@ const Organization = require('../models/Organization');
 const User = require('../models/User');
 const Bug = require('../models/Bug');
 const Project = require('../models/Project');
-const { generateProjectApiKey } = require('../controllers/projectController');
+const {
+  generateProjectApiKey,
+  buildCrashFingerprint,
+} = require('../controllers/projectController');
 
 const DEMO_ORG_NAME = 'RetroStudio Demo';
 const DEMO_INVITE_CODE = 'DEMO2026';
@@ -127,6 +130,14 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus, projects }) => {
       priority: 'Critical',
       source: 'Auto-Captured',
       pageUrl: 'https://store.retrostudio.app/checkout',
+      fingerprint: buildCrashFingerprint(
+        webProject._id.toString(),
+        'Checkout submit button freezes on Safari mobile',
+        ''
+      ),
+      occurrences: 7,
+      lastSeenAt: new Date(),
+      isRegression: true,
       tags: ['Auto-Captured', 'Frontend', 'Mobile', 'Checkout'],
       organizationId: orgId,
       projectId: webProject._id,
@@ -138,9 +149,15 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus, projects }) => {
           createdBy: priya._id,
           createdAt: hoursAgo(2),
         },
+        {
+          text: 'Regression detected: This previously squashed crash occurred again in production (hit #7).',
+          createdBy: null,
+          authorName: 'Squash Monitor',
+          createdAt: hoursAgo(0.1),
+        },
       ],
       createdAt: hoursAgo(3),
-      updatedAt: hoursAgo(2),
+      updatedAt: hoursAgo(0.1),
     },
     {
       title: 'JWT token refresh fails silently after 24h idle session',
@@ -184,6 +201,14 @@ const buildSampleBugs = ({ orgId, adminUser, priya, marcus, projects }) => {
       priority: 'Critical',
       source: 'Auto-Captured',
       pageUrl: 'https://api.retrostudio.app/v1/webhooks/stripe',
+      fingerprint: buildCrashFingerprint(
+        paymentsProject._id.toString(),
+        'Duplicate webhook events double-charging annual upgrades',
+        ''
+      ),
+      occurrences: 3,
+      lastSeenAt: hoursAgo(1),
+      isRegression: false,
       tags: ['Auto-Captured', 'Payments', 'API', 'Backend'],
       organizationId: orgId,
       projectId: paymentsProject._id,

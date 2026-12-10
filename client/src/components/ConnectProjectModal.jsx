@@ -10,7 +10,8 @@ import {
   RefreshCw,
   Terminal,
   Radio,
-  Send,
+  Repeat,
+  Shuffle,
   Trash2,
   Eye,
   EyeOff,
@@ -20,14 +21,15 @@ import {
 import { API_BASE_URL, getAuthHeaders } from '../config/api';
 import ConfirmModal from './ConfirmModal';
 
-const SIMULATED_CRASHES = [
-  {
-    title: "TypeError: Cannot read properties of undefined (reading 'checkoutTotal')",
-    stack:
-      "TypeError: Cannot read properties of undefined (reading 'checkoutTotal')\n    at CartSummary (src/components/CartSummary.jsx:42:19)\n    at renderWithHooks (react-dom.production.min.js:163:8)\n    at beginWork (react-dom.production.min.js:218:4)",
-    path: '/checkout',
-    priority: 'Critical',
-  },
+const DETERMINISTIC_CRASH = {
+  title: "TypeError: Cannot read properties of undefined (reading 'checkoutTotal')",
+  stack:
+    "TypeError: Cannot read properties of undefined (reading 'checkoutTotal')\n    at processCheckout (checkout.js:42:18)",
+  path: '/checkout',
+  priority: 'Medium',
+};
+
+const RANDOM_CRASHES = [
   {
     title: 'UnhandledRejection: Failed to fetch /api/v1/payment-intent (504 Gateway Timeout)',
     stack:
@@ -41,6 +43,20 @@ const SIMULATED_CRASHES = [
       'ReferenceError: processWebhookEvent is not defined\n    at IncomingMessage.<anonymous> (routes/webhooks.js:31:7)\n    at IncomingMessage.emit (node:events:519:28)',
     path: '/webhooks/stripe',
     priority: 'Critical',
+  },
+  {
+    title: 'RangeError: Maximum call stack size exceeded in useCartSync',
+    stack:
+      'RangeError: Maximum call stack size exceeded\n    at syncCartState (src/hooks/useCartSync.js:64:9)\n    at CartProvider (src/context/CartContext.jsx:29:5)',
+    path: '/cart',
+    priority: 'High',
+  },
+  {
+    title: "SyntaxError: Unexpected token '<' while parsing /api/orders JSON",
+    stack:
+      "SyntaxError: Unexpected token '<', \"<!doctype \"... is not valid JSON\n    at fetchOrderHistory (src/api/orders.js:19:14)",
+    path: '/account/orders',
+    priority: 'Medium',
   },
 ];
 
@@ -70,7 +86,7 @@ export default function ConnectProjectModal({
   const [snippetTab, setSnippetTab] = useState('browser');
   const [snippetCopied, setSnippetCopied] = useState(false);
   const [isRegeneratingKey, setIsRegeneratingKey] = useState(false);
-  const [isSimulatingCrash, setIsSimulatingCrash] = useState(false);
+  const [simulatingMode, setSimulatingMode] = useState(null); // 'repeat' | 'random' | null
   const [isDeletingProject, setIsDeletingProject] = useState(false);
   const [confirmMode, setConfirmMode] = useState(null); // 'regenerate' | 'delete' | null
 
@@ -221,16 +237,12 @@ process.on('unhandledRejection', (reason) => reportServerCrash(reason, 'High'));
     }
   };
 
-  const handleSimulateCrash = async () => {
-    if (isSimulatingCrash) return;
-    setIsSimulatingCrash(true);
+  const sendIngestCrash = async (sample, mode) => {
+    if (simulatingMode) return;
+    setSimulatingMode(mode);
 
-    const sample =
-      SIMULATED_CRASHES[Math.floor(Math.random() * SIMULATED_CRASHES.length)];
     const baseUrl = (project.liveUrl || '').trim().replace(/\/+$/, '');
-    const pageUrl = baseUrl
-      ? `${baseUrl}${sample.path}`
-      : `https://${(project.key || 'app').toLowerCase()}.example.com${sample.path}`;
+    const pageUrl = `${baseUrl || 'https://app.example.com'}${sample.path}`;
 
     try {
       // Intentionally omit Authorization JWT to verify public x-project-key webhook capture
@@ -255,12 +267,21 @@ process.on('unhandledRejection', (reason) => reportServerCrash(reason, 'High'));
       }
 
       onTestBugCaptured?.(data);
-      onToast?.(`Live crash captured into ${project.name}!`, 'success');
     } catch {
       onToast?.('Network error while testing live crash webhook.', 'error');
     } finally {
-      setIsSimulatingCrash(false);
+      setSimulatingMode(null);
     }
+  };
+
+  const handleSimulateRepeatCrash = () => {
+    sendIngestCrash(DETERMINISTIC_CRASH, 'repeat');
+  };
+
+  const handleSimulateRandomCrash = () => {
+    const sample =
+      RANDOM_CRASHES[Math.floor(Math.random() * RANDOM_CRASHES.length)];
+    sendIngestCrash(sample, 'random');
   };
 
   return (
@@ -466,35 +487,60 @@ process.on('unhandledRejection', (reason) => reportServerCrash(reason, 'High'));
             </section>
 
             {/* Section 3: Live Test Box */}
-            <section className="bg-[#FDF6E9] border border-[#EED9B3] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <section className="bg-[#FDF6E9] border border-[#EED9B3] rounded-2xl p-4 space-y-3">
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-[#1A1918] flex items-center gap-1.5">
                   <Radio size={15} className="text-[#9A6B22]" />
-                  <span>Simulate Live Crash</span>
+                  <span>Test Live Crash Capture</span>
                 </h3>
                 <p className="text-xs text-[#78756E] leading-relaxed">
-                  Send a real unauthenticated crash payload to <code className="font-mono text-[#1A1918]">/api/ingest</code> using this project&apos;s key without leaving the dashboard.
+                  Send real unauthenticated crash payloads to <code className="font-mono text-[#1A1918]">/api/ingest</code> using this project&apos;s key without leaving the dashboard.
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleSimulateCrash}
-                disabled={isSimulatingCrash}
-                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white text-xs font-semibold transition-colors active:scale-[0.98] disabled:opacity-60 cursor-pointer"
-              >
-                {isSimulatingCrash ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin text-[#DFA142]" />
-                    <span>Sending...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send size={14} className="text-[#DFA142]" />
-                    <span>Simulate Live Crash</span>
-                  </>
-                )}
-              </button>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleSimulateRepeatCrash}
+                  disabled={Boolean(simulatingMode)}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#1A1918] hover:bg-[#2F2D2B] text-white text-xs font-semibold transition-colors active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                >
+                  {simulatingMode === 'repeat' ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin text-[#DFA142]" />
+                      <span>Sending Repeat...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Repeat size={14} className="text-[#DFA142]" />
+                      <span>Simulate Repeat Crash</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSimulateRandomCrash}
+                  disabled={Boolean(simulatingMode)}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white hover:bg-[#FAF8F4] border border-[#E8E3D9] hover:border-[#1A1918]/40 text-[#1A1918] text-xs font-semibold transition-colors active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+                >
+                  {simulatingMode === 'random' ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin text-[#9A6B22]" />
+                      <span>Sending Crash...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Shuffle size={14} className="text-[#57534E]" />
+                      <span>Simulate Random Crash</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#78756E] leading-relaxed">
+                Click twice to see crash grouping (×2), click 5× to see auto-escalation to Critical, or Squash it and click again to trigger an automatic REGRESSION!
+              </p>
             </section>
           </div>
 

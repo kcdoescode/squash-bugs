@@ -1,7 +1,8 @@
 const dotenv = require('dotenv');
 const express = require('express');
-const cors = require('cors'); 
-const connectDB = require('./config/db'); 
+const cors = require('cors');
+const mongoose = require('mongoose');
+const connectDB = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const bugRoutes = require('./routes/bugRoutes');
 const orgRoutes = require('./routes/orgRoutes');
@@ -48,10 +49,40 @@ const corsOptions = {
   allowedHeaders: ['Content-Type', 'Authorization', 'x-project-key'],
 };
 
+const healthCors = cors({
+  origin: '*',
+  methods: ['GET'],
+});
+
 const ingestCors = cors({
   origin: '*',
   methods: ['POST', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'x-project-key'],
+});
+
+// Public keep-alive health check (pings MongoDB Atlas to prevent free-tier pause)
+app.get('/api/health', healthCors, async (req, res) => {
+  try {
+    if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
+      await mongoose.connection.db.admin().ping();
+      return res.status(200).json({
+        status: 'ok',
+        db: 'connected',
+        uptime: Math.floor(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    return res.status(503).json({
+      status: 'degraded',
+      db: 'disconnected',
+    });
+  } catch {
+    return res.status(503).json({
+      status: 'degraded',
+      db: 'disconnected',
+    });
+  }
 });
 
 // Public Live Crash Capture webhook (permissive CORS for external websites)

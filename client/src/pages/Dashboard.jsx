@@ -378,11 +378,38 @@ export default function Dashboard() {
   };
 
   const handleTestBugCaptured = (capturedBug) => {
-    setBugs((prev) => [capturedBug, ...prev.filter((bug) => bug._id !== capturedBug._id)]);
-    setTaggingBugIds((prev) =>
-      prev.includes(capturedBug._id) ? prev : [...prev, capturedBug._id]
+    setBugs((prev) => [
+      capturedBug,
+      ...prev.filter((bug) => bug._id !== capturedBug._id),
+    ]);
+
+    setSelectedBug((prev) =>
+      prev && prev._id === capturedBug._id ? capturedBug : prev
     );
-    scheduleTagSyncCheck(capturedBug._id, 3000, false);
+
+    if (!capturedBug.grouped) {
+      setTaggingBugIds((prev) =>
+        prev.includes(capturedBug._id) ? prev : [...prev, capturedBug._id]
+      );
+      scheduleTagSyncCheck(capturedBug._id, 3000, false);
+    }
+
+    if (capturedBug.reopened) {
+      addToast(
+        `Regression detected! Reopened squashed bug in To Do (×${capturedBug.occurrences} hits).`,
+        'error'
+      );
+    } else if (capturedBug.grouped) {
+      addToast(
+        `Grouped into existing bug (×${capturedBug.occurrences} hits) — no duplicate card created!`,
+        'info'
+      );
+    } else {
+      addToast(
+        `Live crash captured into ${capturedBug.projectId?.name || 'project'}!`,
+        'success'
+      );
+    }
   };
 
   const fetchBugs = async () => {
@@ -627,7 +654,17 @@ export default function Dashboard() {
     if (previousBug?.status === newStatus) return;
     
     const originalBugs = [...bugs];
-    setBugs((prev) => prev.map(bug => bug._id === bugId ? { ...bug, status: newStatus } : bug));
+    setBugs((prev) =>
+      prev.map((bug) =>
+        bug._id === bugId
+          ? {
+              ...bug,
+              status: newStatus,
+              ...(newStatus === 'Squashed' ? { isRegression: false } : {}),
+            }
+          : bug
+      )
+    );
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/bugs/${bugId}`, {
@@ -1708,6 +1745,20 @@ Based on this information, please:
                             <span>AUTO</span>
                           </span>
                         )}
+                        {bug.occurrences > 1 && (
+                          <span
+                            title={`Seen ${bug.occurrences} times`}
+                            className="bg-[#1A1918] text-white text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded tabular-nums"
+                          >
+                            ×{bug.occurrences}
+                          </span>
+                        )}
+                        {bug.isRegression && bug.status !== 'Squashed' && (
+                          <span className="bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase tracking-wider inline-flex items-center gap-1">
+                            <RotateCcw size={10} />
+                            <span>REGRESSION</span>
+                          </span>
+                        )}
                       </div>
                       <span className="text-[11px] font-medium text-[#8C8982] inline-flex items-center gap-1 tabular-nums shrink-0">
                         <Clock size={11} />
@@ -2280,6 +2331,13 @@ Based on this information, please:
                     >
                       {selectedBug.status}
                     </span>
+
+                    {selectedBug.isRegression && selectedBug.status !== 'Squashed' && (
+                      <span className="bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-[10px] font-semibold px-2 py-0.5 rounded uppercase tracking-wider inline-flex items-center gap-1">
+                        <RotateCcw size={10} />
+                        <span>REGRESSION</span>
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -2383,6 +2441,18 @@ Based on this information, please:
                       </span>
                     )}
                   </div>
+
+                  {(selectedBug.occurrences > 1 ||
+                    selectedBug.source === 'Auto-Captured') && (
+                    <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs text-[#78756E] shrink-0">Occurrences</span>
+                      <span className="text-xs font-medium text-[#1A1918] text-right tabular-nums">
+                        {selectedBug.occurrences || 1}{' '}
+                        {(selectedBug.occurrences || 1) === 1 ? 'hit' : 'hits'} • Last seen{' '}
+                        {timeAgo(selectedBug.lastSeenAt || selectedBug.updatedAt)}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="px-4 py-2.5 flex items-center justify-between gap-3">
                     <label
@@ -2634,22 +2704,52 @@ Based on this information, please:
 
                     {selectedBug.comments?.length > 0 ? (
                       <div className="bg-[#FAF8F4] border border-[#ECE8DF] rounded-2xl divide-y divide-[#ECE8DF] max-h-56 overflow-y-auto mb-3">
-                        {selectedBug.comments.map((comment) => (
-                          <div key={comment._id} className="p-3.5">
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                              <span className="text-xs font-semibold text-[#1A1918] flex items-center gap-1.5">
-                                <UserIcon size={12} className="text-[#8C8982]" />
-                                <span>{comment.createdBy?.name || 'Unknown User'}</span>
-                              </span>
-                              <span className="text-[11px] font-medium text-[#8C8982] tabular-nums">
-                                {timeAgo(comment.createdAt)}
-                              </span>
+                        {selectedBug.comments.map((comment) => {
+                          const isSystemComment = !comment.createdBy;
+                          const authorLabel =
+                            comment.createdBy?.name ||
+                            comment.authorName ||
+                            'Squash Monitor';
+
+                          return (
+                            <div
+                              key={comment._id}
+                              className={`p-3.5 ${
+                                isSystemComment
+                                  ? 'bg-[#FEF2F2]/60 border-l-2 border-l-[#FECACA]'
+                                  : ''
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1">
+                                <span className="text-xs font-semibold text-[#1A1918] flex items-center gap-1.5">
+                                  {isSystemComment ? (
+                                    <AlertTriangle
+                                      size={12}
+                                      className="text-[#DC2626] shrink-0"
+                                    />
+                                  ) : (
+                                    <UserIcon
+                                      size={12}
+                                      className="text-[#8C8982] shrink-0"
+                                    />
+                                  )}
+                                  <span>{authorLabel}</span>
+                                  {isSystemComment && (
+                                    <span className="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626]">
+                                      SYSTEM
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="text-[11px] font-medium text-[#8C8982] tabular-nums">
+                                  {timeAgo(comment.createdAt)}
+                                </span>
+                              </div>
+                              <p className="text-xs sm:text-sm text-[#57534E] whitespace-pre-wrap leading-relaxed">
+                                {comment.text}
+                              </p>
                             </div>
-                            <p className="text-xs sm:text-sm text-[#57534E] whitespace-pre-wrap leading-relaxed">
-                              {comment.text}
-                            </p>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-xs text-[#8C8982] bg-[#FAF8F4] border border-[#ECE8DF] rounded-2xl py-4 text-center mb-3">

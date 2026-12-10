@@ -170,6 +170,10 @@ const updateBug = async (req, res) => {
     delete updateData.createdBy;
     delete updateData.source;
 
+    if (req.body.status === 'Squashed') {
+      updateData.isRegression = false;
+    }
+
     if (req.body.projectId !== undefined) {
       const { value: resolvedProjectId, error: projectError } = await resolveProjectId(
         req.body.projectId,

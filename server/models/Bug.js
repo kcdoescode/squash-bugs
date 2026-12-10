@@ -28,7 +28,8 @@ const bugSchema = new mongoose.Schema({
   }],
   comments: [{
     text: { type: String, required: true },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: false, default: null },
+    authorName: { type: String, default: '' },
     createdAt: { type: Date, default: Date.now }
   }],
   organizationId: {
@@ -50,6 +51,23 @@ const bugSchema = new mongoose.Schema({
     type: String,
     default: '',
     trim: true
+  },
+  fingerprint: {
+    type: String,
+    default: '',
+    index: true
+  },
+  occurrences: {
+    type: Number,
+    default: 1
+  },
+  lastSeenAt: {
+    type: Date,
+    default: Date.now
+  },
+  isRegression: {
+    type: Boolean,
+    default: false
   },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,

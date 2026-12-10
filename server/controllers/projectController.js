@@ -8,6 +8,36 @@ const VALID_PRIORITIES = new Set(['Low', 'Medium', 'High', 'Critical']);
 
 const generateProjectApiKey = () => `sb_live_${crypto.randomBytes(16).toString('hex')}`;
 
+const buildCrashFingerprint = (projectId, title, stack = '') => {
+  const normalizedTitle = String(title || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
+    .replace(/\b[0-9a-f]{16,}\b/gi, '<hex>')
+    .replace(/\b\d+\b/g, '<num>')
+    .replace(/\s+/g, ' ');
+
+  const stackLines = String(stack || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const firstStackFrame =
+    stackLines.find((line) => /^at\s+/i.test(line)) || stackLines[0] || '';
+
+  return crypto
+    .createHash('sha256')
+    .update(`${projectId}|${normalizedTitle}|${firstStackFrame.toLowerCase()}`)
+    .digest('hex');
+};
+
+const populateIngestedBug = (bugId) =>
+  Bug.findById(bugId)
+    .populate('createdBy', 'name email')
+    .populate('assignedTo', 'name email')
+    .populate('projectId', 'name key liveUrl repoUrl')
+    .populate('comments.createdBy', 'name email');
+
 const deriveProjectKey = (name, requestedKey) => {
   const cleanedRequested =
     typeof requestedKey === 'string'
@@ -180,6 +210,46 @@ const ingestExternalBug = async (req, res) => {
     const resolvedPriority = VALID_PRIORITIES.has(priority) ? priority : 'High';
     const resolvedPageUrl =
       (typeof pageUrl === 'string' && pageUrl.trim()) || project.liveUrl || '';
+    const fingerprint = buildCrashFingerprint(project._id.toString(), bugTitle, cleanStack);
+
+    const existingBug = await Bug.findOne({
+      organizationId: project.organizationId,
+      projectId: project._id,
+      fingerprint,
+    }).sort({ updatedAt: -1 });
+
+    if (existingBug) {
+      existingBug.occurrences = (existingBug.occurrences || 1) + 1;
+      existingBug.lastSeenAt = new Date();
+
+      if (typeof pageUrl === 'string' && pageUrl.trim()) {
+        existingBug.pageUrl = pageUrl.trim();
+      }
+
+      if (existingBug.occurrences >= 5 && existingBug.priority !== 'Critical') {
+        existingBug.priority = 'Critical';
+      }
+
+      const wasSquashed = existingBug.status === 'Squashed';
+      if (wasSquashed) {
+        existingBug.status = 'To Do';
+        existingBug.isRegression = true;
+        existingBug.comments.push({
+          text: `Regression detected: This previously squashed crash occurred again in production (hit #${existingBug.occurrences}).`,
+          createdBy: null,
+          authorName: 'Squash Monitor',
+        });
+      }
+
+      await existingBug.save();
+
+      const populatedExisting = await populateIngestedBug(existingBug._id);
+      return res.status(200).json({
+        ...populatedExisting.toObject(),
+        grouped: true,
+        reopened: wasSquashed,
+      });
+    }
 
     const bug = await Bug.create({
       title: bugTitle,
@@ -188,6 +258,10 @@ const ingestExternalBug = async (req, res) => {
       priority: resolvedPriority,
       source: 'Auto-Captured',
       pageUrl: resolvedPageUrl,
+      fingerprint,
+      occurrences: 1,
+      lastSeenAt: new Date(),
+      isRegression: false,
       tags: ['Auto-Captured'],
       organizationId: project.organizationId,
       projectId: project._id,
@@ -195,13 +269,13 @@ const ingestExternalBug = async (req, res) => {
       assignedTo: null,
     });
 
-    const populatedBug = await Bug.findById(bug._id)
-      .populate('createdBy', 'name email')
-      .populate('assignedTo', 'name email')
-      .populate('comments.createdBy', 'name email')
-      .populate('projectId', 'name key liveUrl repoUrl');
+    const populatedBug = await populateIngestedBug(bug._id);
 
-    res.status(201).json(populatedBug);
+    res.status(201).json({
+      ...populatedBug.toObject(),
+      grouped: false,
+      reopened: false,
+    });
 
     (async () => {
       try {
@@ -227,4 +301,5 @@ module.exports = {
   deleteProject,
   ingestExternalBug,
   generateProjectApiKey,
+  buildCrashFingerprint,
 };
